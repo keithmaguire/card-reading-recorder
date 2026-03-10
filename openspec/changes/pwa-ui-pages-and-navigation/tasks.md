@@ -1,0 +1,30 @@
+## 1. Information Architecture and Flows
+
+- [ ] 1.1 Implement the seven-page navigation structure defined in `reading-ui-pages-and-navigation`
+- [ ] 1.2 Implement route/state transitions for Home -> Draw -> Interpretation -> Reading Detail
+- [ ] 1.3 Implement secondary navigation for History, Settings/Decks, and Install & Offline Help
+
+## 2. Page-Level UI
+
+- [ ] 2.1 Build Home/New Reading controls for question, deck selection, and card count
+- [ ] 2.2 Build Draw Cards reveal interactions for selected card count
+- [ ] 2.3 Build Interpretation editor with Save Reading action
+- [ ] 2.4 Build Reading Detail presentation and per-reading share actions (save file, send message, send email)
+- [ ] 2.5 Build History list and detail navigation
+- [ ] 2.6 Build Settings/Decks controls for defaults, cache status, clear cache, and share archive actions (save file, send message, send email)
+- [ ] 2.7 Implement share sheet labels, helper text, success toasts, and offline disabled-state copy per design
+- [ ] 2.8 Implement share payload templates, subject/body mapping, and deterministic filename generation
+
+## 3. PWA Install and Offline Behavior
+
+- [ ] 3.1 Add web app manifest and installable metadata for standalone launch
+- [ ] 3.2 Implement service worker strategy for app shell plus deck caching on first use
+- [ ] 3.3 Implement offline gating so Save to File remains available while message/email share actions require online mode
+- [ ] 3.4 Add offline state messaging and action-level feedback
+
+## 4. Validation and Acceptance
+
+- [ ] 4.1 Verify all scenarios in `reading-ui-pages-and-navigation/spec.md`
+- [ ] 4.2 Verify all scenarios in `pwa-install-and-offline-view/spec.md`
+- [ ] 4.3 Validate OpenSpec change artifacts pass `openspec validate --changes pwa-ui-pages-and-navigation`
+- [ ] 4.4 Validate share action behavior and fallbacks on iOS Safari, Android Chrome, and one desktop browser
