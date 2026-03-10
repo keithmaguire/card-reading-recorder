@@ -24,6 +24,9 @@ const DECK_DEFS = [
   },
 ];
 
+const DECK_CACHE_STORE = "card_reader_cached_decks";
+const DECK_CACHE_NAME = "deck-assets-v1";
+
 const storage = {
   loadJSON(key, fallbackValue) {
     try {
@@ -40,6 +43,7 @@ const storage = {
         cardCount: 3,
       }),
       readings: this.loadJSON("card_reader_readings", []),
+      cachedDecks: this.loadJSON(DECK_CACHE_STORE, []),
     };
   },
   saveDefaults(defaults) {
@@ -47,6 +51,9 @@ const storage = {
   },
   saveReadings(readings) {
     localStorage.setItem("card_reader_readings", JSON.stringify(readings));
+  },
+  saveCachedDecks(deckIds) {
+    localStorage.setItem(DECK_CACHE_STORE, JSON.stringify(deckIds));
   },
 };
 
@@ -67,6 +74,8 @@ const appState = {
     search: "",
     deckId: "all",
   },
+  cachedDeckIds: new Set(),
+  deckCacheStatus: {},
 };
 
 async function bootstrap() {
@@ -83,8 +92,14 @@ async function bootstrap() {
     cardCount: clampCardCount(loaded.defaults.cardCount),
   };
   appState.readings = Array.isArray(loaded.readings) ? loaded.readings : [];
+  appState.cachedDeckIds = new Set(Array.isArray(loaded.cachedDecks) ? loaded.cachedDecks : []);
+  for (const deck of appState.decks) {
+    appState.deckCacheStatus[deck.id] = appState.cachedDeckIds.has(deck.id) ? "cached" : "not-cached";
+  }
   appState.draft.deckId = appState.defaults.deckId;
   appState.draft.cardCount = appState.defaults.cardCount;
+
+  registerServiceWorker();
 
   window.addEventListener("popstate", renderCurrentRoute);
   window.addEventListener("online", () => {
@@ -187,6 +202,11 @@ function guardRoute(route) {
 function canStartDraw() {
   const q = appState.draft.question.trim();
   return q.length > 0 && appState.draft.cardCount >= 1 && appState.draft.cardCount <= 7;
+}
+
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
 
 function renderCurrentRoute() {
@@ -296,8 +316,9 @@ function bindHome() {
   document.getElementById("card-count")?.addEventListener("change", (e) => {
     appState.draft.cardCount = clampCardCount(e.target.value);
   });
-  document.getElementById("start-draw")?.addEventListener("click", () => {
+  document.getElementById("start-draw")?.addEventListener("click", async () => {
     if (!canStartDraw()) return;
+    await cacheDeckAssets(appState.draft.deckId);
     appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
     appState.draft.revealed = {};
     navigate(APP_ROUTES.DRAW);
@@ -516,6 +537,11 @@ function bindHistory() {
 }
 
 function renderSettings() {
+  const cacheRows = appState.decks.map((deck) => {
+    const status = appState.deckCacheStatus[deck.id] || "not-cached";
+    return `<li>${escapeHtml(deck.label)}: <span class="pill">${escapeHtml(status)}</span></li>`;
+  }).join("");
+
   return `
     <section class="panel">
       <h2>Settings / Decks ${networkBadge()}</h2>
@@ -529,8 +555,11 @@ function renderSettings() {
       </div>
       <div class="button-row">
         <button id="save-defaults">Save Defaults</button>
+        <button id="clear-cache" class="secondary">Clear Deck Cache</button>
         <button id="share-archive" class="secondary">Share Archive</button>
       </div>
+      <p><strong>Deck cache status</strong></p>
+      <ul>${cacheRows}</ul>
     </section>
     <section class="panel">${renderShellActions()}</section>
   `;
@@ -547,6 +576,10 @@ function bindSettings() {
     appState.draft.deckId = appState.defaults.deckId;
     appState.draft.cardCount = appState.defaults.cardCount;
   });
+  document.getElementById("clear-cache")?.addEventListener("click", async () => {
+    await clearDeckCache();
+    renderCurrentRoute();
+  });
   document.getElementById("share-archive")?.addEventListener("click", () => {
     openShareSheet({ kind: "archive" });
   });
@@ -559,6 +592,7 @@ function renderHelp() {
       <p><strong>iOS:</strong> Share -> Add to Home Screen</p>
       <p><strong>Android:</strong> Add to Home Screen from browser menu</p>
       <p><strong>Desktop:</strong> Use browser install option.</p>
+      <p><strong>Deck Caching:</strong> Deck assets are cached on first use per deck.</p>
       <p><strong>Offline:</strong> Existing readings can be shared to file offline; message/email sharing needs internet.</p>
     </section>
     <section class="panel">${renderShellActions()}</section>
@@ -567,6 +601,37 @@ function renderHelp() {
 
 function bindHelp() {
   bindShellActions();
+}
+
+async function cacheDeckAssets(deckId) {
+  if (!("caches" in window)) return;
+  const deck = deckById(deckId);
+  if (!deck || appState.deckCacheStatus[deckId] === "cached") return;
+
+  appState.deckCacheStatus[deckId] = "caching";
+  renderCurrentRoute();
+  try {
+    const cache = await caches.open(DECK_CACHE_NAME);
+    const urls = deck.cards.map((card) => card.imagePath);
+    if (deck.cardback) urls.push(deck.cardback);
+    await cache.addAll(urls);
+    appState.cachedDeckIds.add(deckId);
+    storage.saveCachedDecks([...appState.cachedDeckIds]);
+    appState.deckCacheStatus[deckId] = "cached";
+  } catch (_) {
+    appState.deckCacheStatus[deckId] = "error";
+  }
+}
+
+async function clearDeckCache() {
+  if ("caches" in window) {
+    await caches.delete(DECK_CACHE_NAME);
+  }
+  appState.cachedDeckIds = new Set();
+  storage.saveCachedDecks([]);
+  for (const deck of appState.decks) {
+    appState.deckCacheStatus[deck.id] = "not-cached";
+  }
 }
 
 function openShareSheet(params) {
