@@ -1,0 +1,141 @@
+# Card Reader PWA
+
+A local-first card reading web app built with Go + vanilla JS.
+
+Features:
+- Question + deck + card count reading flow
+- Card reveal and interpretation capture
+- Local storage for saved readings
+- Share actions (file, message, email)
+- PWA support (manifest + service worker)
+
+## Requirements
+
+- Go `1.23+`
+- A modern browser (Chrome, Safari, Edge, Firefox)
+
+## Run Locally
+
+From the project root:
+
+```bash
+go run ./cmd/server
+```
+
+Open:
+
+```text
+http://localhost:8080
+```
+
+Use a custom port:
+
+```bash
+ADDR=:8090 go run ./cmd/server
+```
+
+## Build a Binary
+
+```bash
+go build -o card-reader ./cmd/server
+```
+
+Run it:
+
+```bash
+ADDR=:8080 ./card-reader
+```
+
+## Deploy on a Server
+
+For production, run the Go server behind a reverse proxy and HTTPS.
+
+### 1. Copy project to server
+
+Place the repository at (example):
+
+```text
+/opt/card-reader
+```
+
+### 2. Build release binary
+
+```bash
+cd /opt/card-reader
+go build -o /opt/card-reader/bin/card-reader ./cmd/server
+```
+
+### 3. Create a systemd service
+
+Create `/etc/systemd/system/card-reader.service`:
+
+```ini
+[Unit]
+Description=Card Reader PWA
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/card-reader
+Environment=ADDR=127.0.0.1:8080
+ExecStart=/opt/card-reader/bin/card-reader
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and start:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable card-reader
+sudo systemctl start card-reader
+sudo systemctl status card-reader
+```
+
+### 4. Reverse proxy with Nginx
+
+Create `/etc/nginx/sites-available/card-reader`:
+
+```nginx
+server {
+    listen 80;
+    server_name your-domain.example;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Enable it:
+
+```bash
+sudo ln -sf /etc/nginx/sites-available/card-reader /etc/nginx/sites-enabled/card-reader
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+### 5. Enable HTTPS (recommended/required for full PWA behavior)
+
+Use Certbot (example):
+
+```bash
+sudo certbot --nginx -d your-domain.example
+```
+
+PWA install/share APIs work best under HTTPS.
+
+## Notes
+
+- App data is stored in browser local storage on each device.
+- There is no backend database.
+- Deck assets are served from `web/decks/`.
