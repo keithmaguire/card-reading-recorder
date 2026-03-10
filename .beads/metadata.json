@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "server",
+  "dolt_database": "card_reader_codex",
+  "project_id": "16e37c45-d45d-488d-8dd4-a7d3178625b9"
+}
