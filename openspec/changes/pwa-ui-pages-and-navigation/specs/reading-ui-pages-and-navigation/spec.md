@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
-### Requirement: MVP page set SHALL include seven named pages
-The system SHALL provide exactly these MVP pages: Home/New Reading, Draw Cards, Interpretation, Reading Detail (Saved), History, Settings/Decks, and Install & Offline Help.
+### Requirement: MVP page set SHALL include six named pages
+The system SHALL provide exactly these MVP pages: Home/New Reading, Draw Cards, Reading Detail (Saved), History, Settings/Decks, and Install & Offline Help.
 
 #### Scenario: User opens app
 - **WHEN** the user launches the app
@@ -19,14 +19,32 @@ The Draw Cards page SHALL display the selected number of card slots and SHALL su
 
 #### Scenario: Reveal cards
 - **WHEN** the user reveals cards on Draw Cards
-- **THEN** the system displays the drawn cards and enables transition to Interpretation
+- **THEN** the system displays the drawn cards and enables the interpretation entry stage on the same page
 
-### Requirement: Interpretation page SHALL capture free-text reading
-The Interpretation page SHALL display the drawn cards and SHALL include a multiline text input for the user interpretation with a Save Reading action.
+### Requirement: Draw Cards page SHALL include interpretation entry stage
+After the user presses Continue on Draw Cards, the same page SHALL display a multiline interpretation text input below the drawn cards and a Save Reading action.
 
-#### Scenario: Save reading
-- **WHEN** the user enters interpretation text and activates Save Reading
+#### Scenario: Continue to interpretation stage
+- **WHEN** the user presses Continue on Draw Cards
+- **THEN** the interpretation text input appears below the cards on the Draw Cards page
+
+#### Scenario: Save reading from Draw Cards
+- **WHEN** the user enters interpretation text and activates Save Reading from Draw Cards
 - **THEN** the system persists the reading locally and navigates to Reading Detail (Saved)
+
+### Requirement: Drawn cards SHALL be presented at large touch-friendly size
+The Draw Cards page SHALL render cards at approximately double the prior baseline display size and SHALL maintain usable tap targets and readability.
+
+#### Scenario: Card size on draw screen
+- **WHEN** the Draw Cards page is displayed
+- **THEN** each card is rendered with a large presentation size suitable for tap interaction
+
+### Requirement: UI SHALL adapt responsively across phone, tablet, and desktop
+The system SHALL adjust layout, spacing, and card arrangement to optimize usability across phone, tablet, and desktop viewport sizes.
+
+#### Scenario: Responsive adaptation
+- **WHEN** the viewport changes between phone, tablet, and desktop widths
+- **THEN** the UI rearranges components and card grid sizing to maintain readability and interaction quality
 
 ### Requirement: Reading Detail page SHALL expose share actions
 The Reading Detail (Saved) page SHALL display full saved reading content and SHALL provide share actions for that reading.

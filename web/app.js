@@ -1,7 +1,6 @@
 const APP_ROUTES = {
   HOME: "/",
   DRAW: "/draw",
-  INTERPRET: "/interpret",
   HISTORY: "/history",
   SETTINGS: "/settings",
   HELP: "/help/install-offline",
@@ -67,6 +66,7 @@ const appState = {
     cardCount: 3,
     drawnCards: [],
     revealed: {},
+    stage: "draw",
     interpretationText: "",
   },
   readings: [],
@@ -178,7 +178,7 @@ function navigate(path) {
 function parseRoute(pathname) {
   if (pathname === APP_ROUTES.HOME) return { name: "home" };
   if (pathname === APP_ROUTES.DRAW) return { name: "draw" };
-  if (pathname === APP_ROUTES.INTERPRET) return { name: "interpret" };
+  if (pathname === "/interpret") return { name: "legacy-interpret" };
   if (pathname === APP_ROUTES.HISTORY) return { name: "history" };
   if (pathname === APP_ROUTES.SETTINGS) return { name: "settings" };
   if (pathname === APP_ROUTES.HELP) return { name: "help" };
@@ -191,7 +191,7 @@ function parseRoute(pathname) {
 
 function guardRoute(route) {
   if (route.name === "draw" && !canStartDraw()) return APP_ROUTES.HOME;
-  if (route.name === "interpret" && appState.draft.drawnCards.length === 0) return APP_ROUTES.HOME;
+  if (route.name === "legacy-interpret") return APP_ROUTES.DRAW;
   if (route.name === "reading") {
     const exists = appState.readings.some((r) => r.id === route.readingId);
     if (!exists) return APP_ROUTES.HISTORY;
@@ -228,10 +228,6 @@ function renderCurrentRoute() {
     case "draw":
       app.innerHTML = renderDraw();
       bindDraw();
-      break;
-    case "interpret":
-      app.innerHTML = renderInterpret();
-      bindInterpret();
       break;
     case "reading":
       app.innerHTML = renderReading(route.readingId);
@@ -321,6 +317,8 @@ function bindHome() {
     await cacheDeckAssets(appState.draft.deckId);
     appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
     appState.draft.revealed = {};
+    appState.draft.stage = "draw";
+    appState.draft.interpretationText = "";
     navigate(APP_ROUTES.DRAW);
   });
 }
@@ -373,8 +371,20 @@ function renderDraw() {
       <div class="cards">${slots}</div>
       <div class="button-row">
         <button id="reveal-all" class="secondary">Reveal All</button>
-        <button id="to-interpret">Continue</button>
+        ${appState.draft.stage === "draw"
+          ? "<button id='to-interpret'>Continue</button>"
+          : "<button id='back-to-reveal' class='secondary'>Back</button>"}
       </div>
+      ${appState.draft.stage === "interpret" ? `
+      <hr>
+      <label>Interpretation
+        <textarea id="interpretation">${escapeHtml(appState.draft.interpretationText)}</textarea>
+      </label>
+      <div class="button-row">
+        <button id="save-reading" ${appState.network === "offline" ? "disabled" : ""}>Save Reading</button>
+      </div>
+      ${appState.network === "offline" ? "<p class='muted'>Saving is online-only. Share -> Save to File is still available for existing readings.</p>" : ""}
+      ` : ""}
     </section>
     <section class="panel">${renderShellActions()}</section>
   `;
@@ -396,30 +406,13 @@ function bindDraw() {
     renderCurrentRoute();
   });
   document.getElementById("to-interpret")?.addEventListener("click", () => {
-    navigate(APP_ROUTES.INTERPRET);
+    appState.draft.stage = "interpret";
+    renderCurrentRoute();
   });
-}
-
-function renderInterpret() {
-  return `
-    <section class="panel">
-      <h2>Interpretation ${networkBadge()}</h2>
-      <p class="muted">${escapeHtml(appState.draft.question)}</p>
-      <p>${appState.draft.drawnCards.map((c) => escapeHtml(c.name)).join(", ")}</p>
-      <label>Interpretation
-        <textarea id="interpretation">${escapeHtml(appState.draft.interpretationText)}</textarea>
-      </label>
-      <div class="button-row">
-        <button id="save-reading" ${appState.network === "offline" ? "disabled" : ""}>Save Reading</button>
-      </div>
-      ${appState.network === "offline" ? "<p class='muted'>Saving is online-only. Share -> Save to File is still available for existing readings.</p>" : ""}
-    </section>
-    <section class="panel">${renderShellActions()}</section>
-  `;
-}
-
-function bindInterpret() {
-  bindShellActions();
+  document.getElementById("back-to-reveal")?.addEventListener("click", () => {
+    appState.draft.stage = "draw";
+    renderCurrentRoute();
+  });
   document.getElementById("interpretation")?.addEventListener("input", (e) => {
     appState.draft.interpretationText = e.target.value;
   });

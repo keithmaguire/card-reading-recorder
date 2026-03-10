@@ -19,15 +19,14 @@ This design defines UI information architecture and wireframe-level behavior wit
 
 ## Decisions
 
-### Decision: Use a 7-page MVP IA
+### Decision: Use a 6-page MVP IA with staged Draw flow
 Use these pages:
 1. Home / New Reading
 2. Draw Cards
-3. Interpretation
-4. Reading Detail (Saved)
-5. History
-6. Settings / Decks
-7. Install & Offline Help (page or modal)
+3. Reading Detail (Saved)
+4. History
+5. Settings / Decks
+6. Install & Offline Help (page or modal)
 
 Rationale:
 - Separates high-intent reading flow from management pages.
@@ -38,7 +37,7 @@ Alternative considered:
 - Merge interpretation and detail into one page. Rejected because post-save behavior and share actions become ambiguous.
 
 ### Decision: Define a linear primary journey with side loops
-Primary path: Home -> Draw -> Interpretation -> Saved Detail.
+Primary path: Home -> Draw (reveal stage) -> Draw (interpret stage) -> Saved Detail.
 Secondary loops: Saved Detail <-> History, and global access to Settings and Install Help.
 
 Rationale:
@@ -62,6 +61,9 @@ Rationale:
 - Aligns with stated product boundary.
 - Prevents ambiguous behavior about creating unsynced artifacts.
 
+### Decision: Increase card presentation size and enforce responsive layouts
+Drawn cards are presented at roughly double prior baseline size. Layout adapts at phone/tablet/desktop breakpoints so card arrangement and control density remain readable and touch-friendly.
+
 ### Navigation Map (ASCII)
 ```text
                      ┌──────────────────────┐
@@ -72,13 +74,9 @@ Rationale:
 ┌───────────────┐      ┌────────▼────────┐      ┌───────────────┐
 │ Settings/Decks│◄────►│ Home/New Reading│─────►│ Draw Cards     │
 └───────────────┘      └─────────────────┘      └──────┬────────┘
-                                                        │
+                                                        │ Continue -> interpret stage (same page)
+                                                        │ Save
                                                         ▼
-                                               ┌────────────────┐
-                                               │ Interpretation │
-                                               └──────┬─────────┘
-                                                      │ Save
-                                                      ▼
                                                ┌────────────────┐
                                                │ Reading Detail │
                                                │ (Saved)        │
@@ -109,20 +107,13 @@ Draw Cards
 +--------------------------------------------------+
 | Q: "What should I focus on?"   Deck: CBD   3     |
 |                                                  |
-|   [###]   [###]   [###]   (tap to reveal)       |
+|   [ LARGE CARD ] [ LARGE CARD ]                  |
+|   [ LARGE CARD ]                                 |
 |                                                  |
 | [Reveal All]                      [Continue]     |
-+--------------------------------------------------+
-```
-
-Interpretation
-```text
-+--------------------------------------------------+
-| Revealed cards: [Card A] [Card B] [Card C]      |
 |                                                  |
-| Interpretation                                   |
+| Interpretation (appears after Continue)          |
 | +----------------------------------------------+ |
-| |                                              | |
 | |                                              | |
 | +----------------------------------------------+ |
 |                       [Save Reading]            |
@@ -189,8 +180,7 @@ Install & Offline Help
 | Route | Page | Primary purpose |
 |---|---|---|
 | `/` | Home / New Reading | Collect question, deck, and card count |
-| `/draw` | Draw Cards | Perform client-side draw and reveal |
-| `/interpret` | Interpretation | Capture reading text |
+| `/draw` | Draw Cards | Perform draw, reveal cards, and capture interpretation in staged UI |
 | `/reading/:id` | Reading Detail (Saved) | View one reading and share |
 | `/history` | History | Browse saved readings |
 | `/settings` | Settings / Decks | Defaults, cache controls, share archive |
@@ -228,11 +218,12 @@ appContext = {
 │   A) NAVIGATION REGION                                         │
 │      HOME <-> SETTINGS <-> HELP <-> HISTORY                    │
 │        │                                                        │
-│        └─ START_DRAW [valid draft] -> DRAW -> INTERPRET        │
-│                                       │            │            │
-│                                       │ BACK       │ SAVE       │
-│                                       v            v            │
-│                                      HOME      READING_DETAIL   │
+│        └─ START_DRAW [valid draft] -> DRAW                     │
+│                                       │ CONTINUE_TO_INTERPRET  │
+│                                       │ (same route/stage)     │
+│                                       │ SAVE                   │
+│                                       v                        │
+│                                   READING_DETAIL               │
 │                                                   <-> HISTORY   │
 │                                                                │
 │   B) CONNECTIVITY REGION                                        │
@@ -257,16 +248,14 @@ Draw Cards:
 - Event `REVEAL_CARD(index)` or `REVEAL_ALL`.
 - Event `CONTINUE_TO_INTERPRET`:
   - Guard `drawnCards length == cardCount`.
-  - Action: navigate to `/interpret`.
-- Event `BACK_TO_HOME`: keep draft and navigate `/`.
-
-Interpretation:
+  - Action: show interpretation text entry stage below cards on `/draw`.
 - Event `UPDATE_INTERPRETATION(text)` updates draft text.
 - Event `SAVE_READING`:
   - Guard `network == online` per current MVP rule.
   - Action: persist to local storage, append `readingsIndex`, clear transient reveal state, navigate `/reading/:id`.
 - Event `SAVE_READING` when offline:
   - Action: block and show offline limitation message.
+- Event `BACK_TO_HOME`: keep draft and navigate `/`.
 
 Reading Detail:
 - Event `SHARE_READING` opens share options: `SAVE_FILE`, `SEND_MESSAGE`, `SEND_EMAIL`.
@@ -325,7 +314,7 @@ Core guards:
 
 #### Transition Constraints
 
-- Direct route entry to `/draw` or `/interpret` without a valid draft SHALL redirect to `/`.
+- Direct route entry to `/draw` without a valid draft SHALL redirect to `/`.
 - Direct route entry to `/reading/:id` with unknown id SHALL redirect to `/history` with feedback.
 - Network changes SHALL NOT discard draft data; they only gate actions.
 - Offline mode SHALL continue to allow `SAVE_FILE` and `SAVE_ARCHIVE_FILE` actions.

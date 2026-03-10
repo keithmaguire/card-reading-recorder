@@ -1,19 +1,21 @@
 ## 1. Information Architecture and Flows
 
-- [ ] 1.1 Implement the seven-page navigation structure defined in `reading-ui-pages-and-navigation`
-- [ ] 1.2 Implement route/state transitions for Home -> Draw -> Interpretation -> Reading Detail
+- [ ] 1.1 Implement the six-page navigation structure defined in `reading-ui-pages-and-navigation`
+- [ ] 1.2 Implement route/state transitions for Home -> Draw (reveal stage) -> Draw (interpret stage) -> Reading Detail
 - [ ] 1.3 Implement secondary navigation for History, Settings/Decks, and Install & Offline Help
 
 ## 2. Page-Level UI
 
 - [ ] 2.1 Build Home/New Reading controls for question, deck selection, and card count
 - [ ] 2.2 Build Draw Cards reveal interactions for selected card count
-- [ ] 2.3 Build Interpretation editor with Save Reading action
+- [ ] 2.3 Build staged interpretation editor below cards on Draw page with Save Reading action
 - [ ] 2.4 Build Reading Detail presentation and per-reading share actions (save file, send message, send email)
 - [ ] 2.5 Build History list and detail navigation
 - [ ] 2.6 Build Settings/Decks controls for defaults, cache status, clear cache, and share archive actions (save file, send message, send email)
 - [ ] 2.7 Implement share sheet labels, helper text, success toasts, and offline disabled-state copy per design
 - [ ] 2.8 Implement share payload templates, subject/body mapping, and deterministic filename generation
+- [ ] 2.9 Increase card display size to target large touch-friendly presentation
+- [ ] 2.10 Implement responsive breakpoints for phone/tablet/desktop layout optimization
 
 ## 3. PWA Install and Offline Behavior
 
