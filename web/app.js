@@ -391,7 +391,7 @@ function renderInterpret() {
       <div class="button-row">
         <button id="save-reading" ${appState.network === "offline" ? "disabled" : ""}>Save Reading</button>
       </div>
-      ${appState.network === "offline" ? "<p class='muted'>Saving is online-only. File sharing offline will be added in the sharing phase.</p>" : ""}
+      ${appState.network === "offline" ? "<p class='muted'>Saving is online-only. Share -> Save to File is still available for existing readings.</p>" : ""}
     </section>
     <section class="panel">${renderShellActions()}</section>
   `;
@@ -445,7 +445,10 @@ function renderReading(readingId) {
 function bindReading() {
   bindShellActions();
   document.getElementById("share-reading")?.addEventListener("click", () => {
-    alert("Share actions are planned in card-reader-codex-b7a.3.");
+    const route = parseRoute(window.location.pathname);
+    const reading = appState.readings.find((r) => r.id === route.readingId);
+    if (!reading) return;
+    openShareSheet({ kind: "reading", reading });
   });
 }
 
@@ -545,7 +548,7 @@ function bindSettings() {
     appState.draft.cardCount = appState.defaults.cardCount;
   });
   document.getElementById("share-archive")?.addEventListener("click", () => {
-    alert("Archive sharing is planned in card-reader-codex-b7a.3.");
+    openShareSheet({ kind: "archive" });
   });
 }
 
@@ -556,7 +559,7 @@ function renderHelp() {
       <p><strong>iOS:</strong> Share -> Add to Home Screen</p>
       <p><strong>Android:</strong> Add to Home Screen from browser menu</p>
       <p><strong>Desktop:</strong> Use browser install option.</p>
-      <p><strong>Offline:</strong> Reading save stays online-only in this phase.</p>
+      <p><strong>Offline:</strong> Existing readings can be shared to file offline; message/email sharing needs internet.</p>
     </section>
     <section class="panel">${renderShellActions()}</section>
   `;
@@ -564,6 +567,249 @@ function renderHelp() {
 
 function bindHelp() {
   bindShellActions();
+}
+
+function openShareSheet(params) {
+  const { kind } = params;
+  const isArchive = kind === "archive";
+  const title = isArchive ? "Share Archive" : "Share Reading";
+  const subtitle = isArchive
+    ? "Choose how to share your full reading archive"
+    : "Choose how to share this reading";
+
+  const disabled = appState.network === "offline";
+  const body = `
+    <div class="share-backdrop" id="share-backdrop">
+      <section class="share-modal">
+        <h3>${title}</h3>
+        <p class="muted">${subtitle}</p>
+        ${disabled ? "<p class='muted'>You're offline. Save to File is available; message and email sharing need internet.</p>" : ""}
+        <div class="share-option">
+          <h4>Save to File</h4>
+          <p class="muted">${isArchive ? "Download full archive as JSON or Text" : "Download as JSON or Text"}</p>
+          <div class="button-row">
+            <button data-share="save-text">Save as Text</button>
+            <button class="secondary" data-share="save-json">Save as JSON</button>
+          </div>
+        </div>
+        <div class="share-option">
+          <h4>Send as Message ${disabled ? "<span class='pill'>Online required</span>" : ""}</h4>
+          <p class="muted">Send using your device's share options</p>
+          <button data-share="message" ${disabled ? "disabled" : ""}>Send as Message</button>
+        </div>
+        <div class="share-option">
+          <h4>Send as Email ${disabled ? "<span class='pill'>Online required</span>" : ""}</h4>
+          <p class="muted">Open your email app with this content</p>
+          <button data-share="email" ${disabled ? "disabled" : ""}>Send as Email</button>
+        </div>
+        <div class="button-row">
+          <button class="secondary" data-share="close">Close</button>
+        </div>
+      </section>
+    </div>
+  `;
+
+  document.body.insertAdjacentHTML("beforeend", body);
+  const backdrop = document.getElementById("share-backdrop");
+  if (!backdrop) return;
+
+  function closeSheet() {
+    backdrop.remove();
+  }
+
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop) closeSheet();
+  });
+
+  backdrop.querySelectorAll("[data-share]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const action = button.getAttribute("data-share");
+      if (action === "close") {
+        closeSheet();
+        return;
+      }
+
+      const payload = isArchive
+        ? buildArchivePayload()
+        : buildReadingPayload(params.reading);
+      if (!payload) {
+        alert("No readings available to share yet.");
+        closeSheet();
+        return;
+      }
+
+      if (action === "save-text") {
+        downloadFile(payload.textFilename, payload.textContent, "text/plain;charset=utf-8");
+        closeSheet();
+        return;
+      }
+      if (action === "save-json") {
+        downloadFile(payload.jsonFilename, payload.jsonContent, "application/json;charset=utf-8");
+        closeSheet();
+        return;
+      }
+
+      if (action === "message") {
+        await sendAsMessage(payload.shareTitle, payload.textContent);
+        return;
+      }
+      if (action === "email") {
+        sendAsEmail(payload.emailSubject, payload.textContent);
+      }
+    });
+  });
+}
+
+function buildReadingPayload(reading) {
+  if (!reading) return null;
+  const date = localDate(reading.createdAt);
+  const deckSlug = slugify(reading.deckLabel || deckLabel(reading.deckId));
+  const questionSlug = slugify(reading.question).slice(0, 36) || "untitled";
+  const base = `reading-${date}-${deckSlug}-${questionSlug}`;
+  const cardList = reading.cards.map((card) => `- ${card.position}. ${card.name}`).join("\n");
+  const textContent = [
+    "Question:",
+    reading.question,
+    "",
+    "Deck:",
+    reading.deckLabel || deckLabel(reading.deckId),
+    "",
+    `Cards (${reading.cards.length}):`,
+    cardList,
+    "",
+    "Interpretation:",
+    reading.interpretation || "",
+    "",
+    "Created:",
+    reading.createdAt,
+  ].join("\n");
+
+  const jsonObject = {
+    version: "1.0",
+    reading,
+  };
+
+  return {
+    shareTitle: `Reading - ${date} - ${reading.deckLabel || deckLabel(reading.deckId)}`,
+    emailSubject: `Reading - ${date} - ${reading.deckLabel || deckLabel(reading.deckId)}`,
+    textFilename: `${base}.txt`,
+    jsonFilename: `${base}.json`,
+    textContent,
+    jsonContent: JSON.stringify(jsonObject, null, 2),
+  };
+}
+
+function buildArchivePayload() {
+  if (appState.readings.length === 0) return null;
+  const stamp = localTimestamp(new Date().toISOString());
+  const textFilename = `reading-archive-${stamp}.txt`;
+  const jsonFilename = `reading-archive-${stamp}.json`;
+  const header = [
+    "Reading Archive",
+    `Total Readings: ${appState.readings.length}`,
+    `Exported: ${new Date().toISOString()}`,
+    "",
+  ];
+
+  const blocks = appState.readings.map((reading, index) => {
+    const cards = reading.cards.map((card) => card.name).join(", ");
+    return [
+      "---",
+      `Reading ${index + 1}`,
+      `Date: ${reading.createdAt}`,
+      `Deck: ${reading.deckLabel || deckLabel(reading.deckId)}`,
+      `Question: ${reading.question}`,
+      `Cards: ${cards}`,
+      "Interpretation:",
+      reading.interpretation || "",
+      "",
+    ].join("\n");
+  });
+
+  const jsonObject = {
+    version: "1.0",
+    exportedAt: new Date().toISOString(),
+    totalReadings: appState.readings.length,
+    readings: appState.readings,
+  };
+
+  return {
+    shareTitle: `Reading Archive - ${localDate(new Date().toISOString())}`,
+    emailSubject: `Reading Archive - ${localDate(new Date().toISOString())}`,
+    textFilename,
+    jsonFilename,
+    textContent: header.concat(blocks).join("\n"),
+    jsonContent: JSON.stringify(jsonObject, null, 2),
+  };
+}
+
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = sanitizeFilename(filename);
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function sendAsMessage(title, text) {
+  if (!navigator.share) {
+    alert("Messaging share is not available on this device. You can Save to File instead.");
+    return;
+  }
+  try {
+    await navigator.share({ title, text });
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      return;
+    }
+    alert("Couldn't open sharing options. You can Save to File instead.");
+  }
+}
+
+function sendAsEmail(subject, body) {
+  const mailto = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  window.location.href = mailto;
+}
+
+function sanitizeFilename(filename) {
+  return filename
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 96);
+}
+
+function slugify(value) {
+  return String(value)
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-")
+    .replace(/-+/g, "-");
+}
+
+function localDate(isoValue) {
+  const d = new Date(isoValue);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function localTimestamp(isoValue) {
+  const d = new Date(isoValue);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${y}${m}${day}-${hh}${mm}`;
 }
 
 function escapeHtml(value) {
