@@ -130,6 +130,15 @@ button:disabled {
   display: grid;
   place-items: center;
   background: #fff;
+  gap: 0.4rem;
+  text-align: center;
+}
+
+.card-image {
+  width: 100%;
+  max-width: 140px;
+  height: auto;
+  border-radius: 8px;
 }
 
 .pill {

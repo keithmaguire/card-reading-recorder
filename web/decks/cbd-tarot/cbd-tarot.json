@@ -1,0 +1,541 @@
+[
+  {
+    "index": 0,
+    "filename": "00-00-le-mat.jpg",
+    "suit": "major-arcana",
+    "number": 0,
+    "name": "Le Mat"
+  },
+  {
+    "index": 1,
+    "filename": "01-01-le-bateleur.jpg",
+    "suit": "major-arcana",
+    "number": 1,
+    "name": "Le Bateleur"
+  },
+  {
+    "index": 2,
+    "filename": "02-02-la-papesse.jpg",
+    "suit": "major-arcana",
+    "number": 2,
+    "name": "La Papesse"
+  },
+  {
+    "index": 3,
+    "filename": "03-03-l-imperatrice.jpg",
+    "suit": "major-arcana",
+    "number": 3,
+    "name": "L Imperatrice"
+  },
+  {
+    "index": 4,
+    "filename": "04-04-l-empereur.jpg",
+    "suit": "major-arcana",
+    "number": 4,
+    "name": "L Empereur"
+  },
+  {
+    "index": 5,
+    "filename": "05-05-le-pape.jpg",
+    "suit": "major-arcana",
+    "number": 5,
+    "name": "Le Pape"
+  },
+  {
+    "index": 6,
+    "filename": "06-06-l-amoureux.jpg",
+    "suit": "major-arcana",
+    "number": 6,
+    "name": "L Amoureux"
+  },
+  {
+    "index": 7,
+    "filename": "07-07-le-chariot.jpg",
+    "suit": "major-arcana",
+    "number": 7,
+    "name": "Le Chariot"
+  },
+  {
+    "index": 8,
+    "filename": "08-08-la-justice.jpg",
+    "suit": "major-arcana",
+    "number": 8,
+    "name": "La Justice"
+  },
+  {
+    "index": 9,
+    "filename": "09-09-l-hermite.jpg",
+    "suit": "major-arcana",
+    "number": 9,
+    "name": "L Hermite"
+  },
+  {
+    "index": 10,
+    "filename": "10-10-la-rove-de-fortune.jpg",
+    "suit": "major-arcana",
+    "number": 10,
+    "name": "La Rove De Fortune"
+  },
+  {
+    "index": 11,
+    "filename": "11-11-la-force.jpg",
+    "suit": "major-arcana",
+    "number": 11,
+    "name": "La Force"
+  },
+  {
+    "index": 12,
+    "filename": "12-12-le-pendu.jpg",
+    "suit": "major-arcana",
+    "number": 12,
+    "name": "Le Pendu"
+  },
+  {
+    "index": 14,
+    "filename": "14-14-temperance.jpg",
+    "suit": "major-arcana",
+    "number": 14,
+    "name": "Temperance"
+  },
+  {
+    "index": 15,
+    "filename": "15-15-le-diable.jpg",
+    "suit": "major-arcana",
+    "number": 15,
+    "name": "Le Diable"
+  },
+  {
+    "index": 16,
+    "filename": "16-16-la-maison-dieu.jpg",
+    "suit": "major-arcana",
+    "number": 16,
+    "name": "La Maison Dieu"
+  },
+  {
+    "index": 17,
+    "filename": "17-17-le-toille.jpg",
+    "suit": "major-arcana",
+    "number": 17,
+    "name": "Le Toille"
+  },
+  {
+    "index": 18,
+    "filename": "18-18-la-lune.jpg",
+    "suit": "major-arcana",
+    "number": 18,
+    "name": "La Lune"
+  },
+  {
+    "index": 19,
+    "filename": "19-19-le-soliel.jpg",
+    "suit": "major-arcana",
+    "number": 19,
+    "name": "Le Soliel"
+  },
+  {
+    "index": 20,
+    "filename": "20-20-le-jugement.jpg",
+    "suit": "major-arcana",
+    "number": 20,
+    "name": "Le Jugement"
+  },
+  {
+    "index": 21,
+    "filename": "21-21-le-monde.jpg",
+    "suit": "major-arcana",
+    "number": 21,
+    "name": "Le Monde"
+  },
+  {
+    "index": 22,
+    "filename": "22-01-de-epee.jpg",
+    "suit": "Épée",
+    "number": 1,
+    "name": "L'As d'Épée"
+  },
+  {
+    "index": 23,
+    "filename": "23-02-de-epee.jpg",
+    "suit": "Épée",
+    "number": 2,
+    "name": "2 d'Épée"
+  },
+  {
+    "index": 24,
+    "filename": "24-03-de-epee.jpg",
+    "suit": "Épée",
+    "number": 3,
+    "name": "3 d'Épée"
+  },
+  {
+    "index": 25,
+    "filename": "25-04-de-epee.jpg",
+    "suit": "Épée",
+    "number": 4,
+    "name": "4 d'Épée"
+  },
+  {
+    "index": 26,
+    "filename": "26-05-de-epee.jpg",
+    "suit": "Épée",
+    "number": 5,
+    "name": "5 d'Épée"
+  },
+  {
+    "index": 27,
+    "filename": "27-06-de-epee.jpg",
+    "suit": "Épée",
+    "number": 6,
+    "name": "6 d'Épée"
+  },
+  {
+    "index": 28,
+    "filename": "28-07-de-epee.jpg",
+    "suit": "Épée",
+    "number": 7,
+    "name": "7 d'Épée"
+  },
+  {
+    "index": 29,
+    "filename": "29-08-de-epee.jpg",
+    "suit": "Épée",
+    "number": 8,
+    "name": "8 d'Épée"
+  },
+  {
+    "index": 30,
+    "filename": "30-09-de-epee.jpg",
+    "suit": "Épée",
+    "number": 9,
+    "name": "9 d'Épée"
+  },
+  {
+    "index": 31,
+    "filename": "31-10-de-epee.jpg",
+    "suit": "Épée",
+    "number": 10,
+    "name": "10 d'Épée"
+  },
+  {
+    "index": 32,
+    "filename": "32-11-valet-de-epee.jpg",
+    "suit": "Épée",
+    "number": 11,
+    "name": "Valet d'Épée"
+  },
+  {
+    "index": 33,
+    "filename": "33-12-cavalier-de-epee.jpg",
+    "suit": "Épée",
+    "number": 12,
+    "name": "Cavalier d'Épée"
+  },
+  {
+    "index": 34,
+    "filename": "34-13-reyne-de-epee.jpg",
+    "suit": "Épée",
+    "number": 13,
+    "name": "Reyne d'Épée"
+  },
+  {
+    "index": 35,
+    "filename": "35-14-roy-de-epee.jpg",
+    "suit": "Épée",
+    "number": 14,
+    "name": "Roy d'Épée"
+  },
+  {
+    "index": 36,
+    "filename": "36-01-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 1,
+    "name": "L'As de Coupe"
+  },
+  {
+    "index": 37,
+    "filename": "37-02-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 2,
+    "name": "2 de Coupe"
+  },
+  {
+    "index": 38,
+    "filename": "38-03-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 3,
+    "name": "3 de Coupe"
+  },
+  {
+    "index": 39,
+    "filename": "39-04-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 4,
+    "name": "4 de Coupe"
+  },
+  {
+    "index": 40,
+    "filename": "40-05-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 5,
+    "name": "5 de Coupe"
+  },
+  {
+    "index": 41,
+    "filename": "41-06-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 6,
+    "name": "6 de Coupe"
+  },
+  {
+    "index": 42,
+    "filename": "42-07-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 7,
+    "name": "7 de Coupe"
+  },
+  {
+    "index": 43,
+    "filename": "43-08-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 8,
+    "name": "8 de Coupe"
+  },
+  {
+    "index": 44,
+    "filename": "44-09-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 9,
+    "name": "9 de Coupe"
+  },
+  {
+    "index": 45,
+    "filename": "45-10-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 10,
+    "name": "10 de Coupe"
+  },
+  {
+    "index": 46,
+    "filename": "46-11-valet-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 11,
+    "name": "Valet de Coupe"
+  },
+  {
+    "index": 47,
+    "filename": "47-12-cavalier-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 12,
+    "name": "Cavalier de Coupe"
+  },
+  {
+    "index": 48,
+    "filename": "48-13-reyne-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 13,
+    "name": "Reyne de Coupe"
+  },
+  {
+    "index": 49,
+    "filename": "49-14-roy-de-coupe.jpg",
+    "suit": "Coupe",
+    "number": 14,
+    "name": "Roy de Coupe"
+  },
+  {
+    "index": 50,
+    "filename": "50-01-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 1,
+    "name": "L'As de Bâton"
+  },
+  {
+    "index": 51,
+    "filename": "51-02-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 2,
+    "name": "2 de Bâton"
+  },
+  {
+    "index": 52,
+    "filename": "52-03-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 3,
+    "name": "3 de Bâton"
+  },
+  {
+    "index": 53,
+    "filename": "53-04-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 4,
+    "name": "4 de Bâton"
+  },
+  {
+    "index": 54,
+    "filename": "54-05-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 5,
+    "name": "5 de Bâton"
+  },
+  {
+    "index": 55,
+    "filename": "55-06-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 6,
+    "name": "6 de Bâton"
+  },
+  {
+    "index": 56,
+    "filename": "56-07-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 7,
+    "name": "7 de Bâton"
+  },
+  {
+    "index": 57,
+    "filename": "57-08-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 8,
+    "name": "8 de Bâton"
+  },
+  {
+    "index": 58,
+    "filename": "58-09-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 9,
+    "name": "9 de Bâton"
+  },
+  {
+    "index": 59,
+    "filename": "59-10-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 10,
+    "name": "10 de Bâton"
+  },
+  {
+    "index": 60,
+    "filename": "60-11-valet-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 11,
+    "name": "Valet de Bâton"
+  },
+  {
+    "index": 61,
+    "filename": "61-12-cavalier-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 12,
+    "name": "Cavalier de Bâton"
+  },
+  {
+    "index": 62,
+    "filename": "62-13-reyne-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 13,
+    "name": "Reyne de Bâton"
+  },
+  {
+    "index": 63,
+    "filename": "63-14-roy-de-baton.jpg",
+    "suit": "Bâton",
+    "number": 14,
+    "name": "Roy de Bâton"
+  },
+  {
+    "index": 64,
+    "filename": "64-01-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 1,
+    "name": "L'As de Deniers"
+  },
+  {
+    "index": 65,
+    "filename": "65-02-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 2,
+    "name": "2 de Deniers"
+  },
+  {
+    "index": 66,
+    "filename": "66-03-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 3,
+    "name": "3 de Deniers"
+  },
+  {
+    "index": 67,
+    "filename": "67-04-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 4,
+    "name": "4 de Deniers"
+  },
+  {
+    "index": 68,
+    "filename": "68-05-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 5,
+    "name": "5 de Deniers"
+  },
+  {
+    "index": 69,
+    "filename": "69-06-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 6,
+    "name": "6 de Deniers"
+  },
+  {
+    "index": 70,
+    "filename": "70-07-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 7,
+    "name": "7 de Deniers"
+  },
+  {
+    "index": 71,
+    "filename": "71-08-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 8,
+    "name": "8 de Deniers"
+  },
+  {
+    "index": 72,
+    "filename": "72-09-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 9,
+    "name": "9 de Deniers"
+  },
+  {
+    "index": 73,
+    "filename": "73-10-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 10,
+    "name": "10 de Deniers"
+  },
+  {
+    "index": 74,
+    "filename": "74-11-valet-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 11,
+    "name": "Valet de Deniers"
+  },
+  {
+    "index": 75,
+    "filename": "75-12-cavalier-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 12,
+    "name": "Cavalier de Deniers"
+  },
+  {
+    "index": 76,
+    "filename": "76-13-reyne-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 13,
+    "name": "Reyne de Deniers"
+  },
+  {
+    "index": 77,
+    "filename": "77-14-roy-de-deniers.jpg",
+    "suit": "Deniers",
+    "number": 14,
+    "name": "Roy de Deniers"
+  }
+]

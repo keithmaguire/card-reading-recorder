@@ -7,29 +7,39 @@ const APP_ROUTES = {
   HELP: "/help/install-offline",
 };
 
-const DEMO_DECKS = [
-  { id: "deck-a", label: "Deck A" },
-  { id: "deck-b", label: "Deck B" },
-];
-
-const FALLBACK_CARDS = [
-  "The Wanderer",
-  "The Lantern",
-  "River of Cups",
-  "Seven of Winds",
-  "Stone Gate",
-  "Moon Mirror",
-  "Field of Sparks",
-  "Keeper of Roots",
+const DECK_DEFS = [
+  {
+    id: "cbd-tarot",
+    label: "Tarot de Marseille (CBD)",
+    manifestPath: "/decks/cbd-tarot/cbd-tarot.json",
+    basePath: "/decks/cbd-tarot",
+    cardback: "/decks/cbd-tarot/cardback.jpg",
+  },
+  {
+    id: "rw-tarot",
+    label: "Rider-Waite Deck",
+    manifestPath: "/decks/rw-tarot/rw-tarot.json",
+    basePath: "/decks/rw-tarot",
+    cardback: "",
+  },
 ];
 
 const storage = {
+  loadJSON(key, fallbackValue) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallbackValue;
+    } catch (_) {
+      return fallbackValue;
+    }
+  },
   load() {
-    const defaultsRaw = localStorage.getItem("card_reader_defaults");
-    const readingsRaw = localStorage.getItem("card_reader_readings");
     return {
-      defaults: defaultsRaw ? JSON.parse(defaultsRaw) : { deckId: "deck-a", cardCount: 3 },
-      readings: readingsRaw ? JSON.parse(readingsRaw) : [],
+      defaults: this.loadJSON("card_reader_defaults", {
+        deckId: DECK_DEFS[0].id,
+        cardCount: 3,
+      }),
+      readings: this.loadJSON("card_reader_readings", []),
     };
   },
   saveDefaults(defaults) {
@@ -42,24 +52,39 @@ const storage = {
 
 const appState = {
   network: navigator.onLine ? "online" : "offline",
-  defaults: { deckId: "deck-a", cardCount: 3 },
+  decks: [],
+  defaults: { deckId: DECK_DEFS[0].id, cardCount: 3 },
   draft: {
     question: "",
-    deckId: "deck-a",
+    deckId: DECK_DEFS[0].id,
     cardCount: 3,
     drawnCards: [],
     revealed: {},
     interpretationText: "",
   },
   readings: [],
+  historyFilter: {
+    search: "",
+    deckId: "all",
+  },
 };
 
-function bootstrap() {
+async function bootstrap() {
+  await loadDecks();
+
   const loaded = storage.load();
-  appState.defaults = loaded.defaults;
-  appState.readings = loaded.readings;
-  appState.draft.deckId = loaded.defaults.deckId;
-  appState.draft.cardCount = loaded.defaults.cardCount;
+  const validDeckIds = new Set(appState.decks.map((d) => d.id));
+  const defaultDeckId = validDeckIds.has(loaded.defaults.deckId)
+    ? loaded.defaults.deckId
+    : DECK_DEFS[0].id;
+
+  appState.defaults = {
+    deckId: defaultDeckId,
+    cardCount: clampCardCount(loaded.defaults.cardCount),
+  };
+  appState.readings = Array.isArray(loaded.readings) ? loaded.readings : [];
+  appState.draft.deckId = appState.defaults.deckId;
+  appState.draft.cardCount = appState.defaults.cardCount;
 
   window.addEventListener("popstate", renderCurrentRoute);
   window.addEventListener("online", () => {
@@ -72,6 +97,62 @@ function bootstrap() {
   });
 
   renderCurrentRoute();
+}
+
+function clampCardCount(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 3;
+  return Math.max(1, Math.min(7, Math.floor(n)));
+}
+
+async function loadDecks() {
+  const loadedDecks = [];
+  for (const def of DECK_DEFS) {
+    try {
+      const res = await fetch(def.manifestPath);
+      if (!res.ok) throw new Error(`manifest ${def.id} not found`);
+      const manifest = await res.json();
+      const cards = (Array.isArray(manifest) ? manifest : [])
+        .filter((item) => item && item.filename)
+        .map((item) => ({
+          id: String(item.index ?? item.filename),
+          name: String(item.name || item.filename),
+          filename: item.filename,
+          imagePath: `${def.basePath}/${item.filename}`,
+        }));
+      if (cards.length > 0) {
+        loadedDecks.push({
+          id: def.id,
+          label: def.label,
+          cardback: def.cardback,
+          cards,
+        });
+      }
+    } catch (_) {
+      // Continue loading other decks.
+    }
+  }
+
+  appState.decks = loadedDecks.length > 0
+    ? loadedDecks
+    : [{
+      id: "fallback",
+      label: "Fallback Deck",
+      cardback: "",
+      cards: [
+        { id: "f-1", name: "Card One", filename: "", imagePath: "" },
+        { id: "f-2", name: "Card Two", filename: "", imagePath: "" },
+        { id: "f-3", name: "Card Three", filename: "", imagePath: "" },
+      ],
+    }];
+}
+
+function deckById(deckId) {
+  return appState.decks.find((d) => d.id === deckId) || appState.decks[0];
+}
+
+function deckLabel(deckId) {
+  return deckById(deckId).label;
 }
 
 function navigate(path) {
@@ -94,14 +175,10 @@ function parseRoute(pathname) {
 }
 
 function guardRoute(route) {
-  if (route.name === "draw" && !canStartDraw()) {
-    return APP_ROUTES.HOME;
-  }
-  if (route.name === "interpret" && appState.draft.drawnCards.length === 0) {
-    return APP_ROUTES.HOME;
-  }
+  if (route.name === "draw" && !canStartDraw()) return APP_ROUTES.HOME;
+  if (route.name === "interpret" && appState.draft.drawnCards.length === 0) return APP_ROUTES.HOME;
   if (route.name === "reading") {
-    const exists = appState.readings.find((r) => r.id === route.readingId);
+    const exists = appState.readings.some((r) => r.id === route.readingId);
     if (!exists) return APP_ROUTES.HISTORY;
   }
   return null;
@@ -138,7 +215,7 @@ function renderCurrentRoute() {
       break;
     case "reading":
       app.innerHTML = renderReading(route.readingId);
-      bindReading(route.readingId);
+      bindReading();
       break;
     case "history":
       app.innerHTML = renderHistory();
@@ -154,7 +231,6 @@ function renderCurrentRoute() {
       break;
     default:
       app.innerHTML = "<section class='panel'><h2>Not Found</h2></section>";
-      break;
   }
 }
 
@@ -182,9 +258,9 @@ function bindShellActions() {
 }
 
 function renderHome() {
-  const deckOptions = DEMO_DECKS.map((d) => {
-    const selected = d.id === appState.draft.deckId ? "selected" : "";
-    return `<option value="${d.id}" ${selected}>${d.label}</option>`;
+  const deckOptions = appState.decks.map((deck) => {
+    const selected = deck.id === appState.draft.deckId ? "selected" : "";
+    return `<option value="${deck.id}" ${selected}>${escapeHtml(deck.label)}</option>`;
   }).join("");
 
   return `
@@ -218,35 +294,61 @@ function bindHome() {
     appState.draft.deckId = e.target.value;
   });
   document.getElementById("card-count")?.addEventListener("change", (e) => {
-    appState.draft.cardCount = Number(e.target.value);
+    appState.draft.cardCount = clampCardCount(e.target.value);
   });
   document.getElementById("start-draw")?.addEventListener("click", () => {
     if (!canStartDraw()) return;
-    appState.draft.drawnCards = drawCards(appState.draft.cardCount);
+    appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
     appState.draft.revealed = {};
     navigate(APP_ROUTES.DRAW);
   });
 }
 
-function drawCards(count) {
-  const bag = [...FALLBACK_CARDS];
+function drawCards(deckId, count) {
+  const deck = deckById(deckId);
+  const bag = [...deck.cards];
   const picked = [];
-  while (picked.length < count && bag.length > 0) {
+  const drawCount = Math.min(count, bag.length);
+
+  while (picked.length < drawCount) {
     const idx = Math.floor(Math.random() * bag.length);
-    picked.push({ name: bag.splice(idx, 1)[0], position: picked.length + 1 });
+    const card = bag.splice(idx, 1)[0];
+    picked.push({
+      id: card.id,
+      name: card.name,
+      filename: card.filename,
+      imagePath: card.imagePath,
+      position: picked.length + 1,
+    });
   }
   return picked;
 }
 
 function renderDraw() {
+  const deck = deckById(appState.draft.deckId);
   const slots = appState.draft.drawnCards.map((card, idx) => {
-    const open = appState.draft.revealed[idx] ? card.name : "Face Down";
-    return `<button class="card-slot secondary" data-reveal="${idx}">${escapeHtml(open)}</button>`;
+    const isRevealed = Boolean(appState.draft.revealed[idx]);
+    if (isRevealed) {
+      return `
+        <button class="card-slot secondary" data-reveal="${idx}">
+          ${card.imagePath ? `<img class="card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" loading="lazy" />` : ""}
+          <span>${escapeHtml(card.name)}</span>
+        </button>
+      `;
+    }
+
+    return `
+      <button class="card-slot secondary" data-reveal="${idx}">
+        ${deck.cardback ? `<img class="card-image" src="${escapeHtml(deck.cardback)}" alt="Card back" loading="lazy" />` : "<span>Face Down</span>"}
+      </button>
+    `;
   }).join("");
+
   return `
     <section class="panel">
       <h2>Draw Cards ${networkBadge()}</h2>
       <p class="muted">${escapeHtml(appState.draft.question)}</p>
+      <p class="muted">Deck: ${escapeHtml(deck.label)}</p>
       <div class="cards">${slots}</div>
       <div class="button-row">
         <button id="reveal-all" class="secondary">Reveal All</button>
@@ -289,7 +391,7 @@ function renderInterpret() {
       <div class="button-row">
         <button id="save-reading" ${appState.network === "offline" ? "disabled" : ""}>Save Reading</button>
       </div>
-      ${appState.network === "offline" ? "<p class='muted'>Saving is disabled offline in this first implementation phase.</p>" : ""}
+      ${appState.network === "offline" ? "<p class='muted'>Saving is online-only. File sharing offline will be added in the sharing phase.</p>" : ""}
     </section>
     <section class="panel">${renderShellActions()}</section>
   `;
@@ -308,6 +410,7 @@ function bindInterpret() {
       createdAt: new Date().toISOString(),
       question: appState.draft.question,
       deckId: appState.draft.deckId,
+      deckLabel: deckLabel(appState.draft.deckId),
       cardCount: appState.draft.cardCount,
       cards: appState.draft.drawnCards,
       interpretation: appState.draft.interpretationText,
@@ -321,11 +424,12 @@ function bindInterpret() {
 function renderReading(readingId) {
   const reading = appState.readings.find((r) => r.id === readingId);
   if (!reading) return "<section class='panel'><h2>Reading not found</h2></section>";
+
   return `
     <section class="panel">
       <h2>Reading Detail ${networkBadge()}</h2>
       <p><strong>Date:</strong> ${new Date(reading.createdAt).toLocaleString()}</p>
-      <p><strong>Deck:</strong> ${escapeHtml(reading.deckId)}</p>
+      <p><strong>Deck:</strong> ${escapeHtml(reading.deckLabel || deckLabel(reading.deckId))}</p>
       <p><strong>Question:</strong> ${escapeHtml(reading.question)}</p>
       <p><strong>Cards:</strong> ${reading.cards.map((c) => escapeHtml(c.name)).join(", ")}</p>
       <p><strong>Interpretation:</strong></p>
@@ -345,18 +449,46 @@ function bindReading() {
   });
 }
 
+function filteredReadings() {
+  return appState.readings.filter((r) => {
+    const deckMatches = appState.historyFilter.deckId === "all" || r.deckId === appState.historyFilter.deckId;
+    if (!deckMatches) return false;
+
+    const q = appState.historyFilter.search.trim().toLowerCase();
+    if (!q) return true;
+
+    return r.question.toLowerCase().includes(q)
+      || (r.interpretation || "").toLowerCase().includes(q)
+      || (r.deckLabel || deckLabel(r.deckId)).toLowerCase().includes(q);
+  });
+}
+
 function renderHistory() {
-  const list = appState.readings.length
-    ? appState.readings.map((r) => `
+  const deckOptions = [
+    "<option value='all'>All Decks</option>",
+    ...appState.decks.map((d) => `<option value="${d.id}" ${d.id === appState.historyFilter.deckId ? "selected" : ""}>${escapeHtml(d.label)}</option>`),
+  ].join("");
+
+  const list = filteredReadings().length > 0
+    ? filteredReadings().map((r) => `
       <li>
         <button class="secondary" data-reading-id="${r.id}">
-          ${new Date(r.createdAt).toLocaleDateString()} - ${escapeHtml(r.question.slice(0, 60))}
+          ${new Date(r.createdAt).toLocaleDateString()} • ${escapeHtml(r.deckLabel || deckLabel(r.deckId))} • ${escapeHtml(r.question.slice(0, 48))}
         </button>
       </li>`).join("")
-    : "<li class='muted'>No readings saved yet.</li>";
+    : "<li class='muted'>No readings match this filter.</li>";
+
   return `
     <section class="panel">
       <h2>History ${networkBadge()}</h2>
+      <div class="form-grid">
+        <label>Search
+          <input id="history-search" type="text" value="${escapeHtml(appState.historyFilter.search)}" placeholder="Search question or interpretation" />
+        </label>
+        <label>Deck
+          <select id="history-deck">${deckOptions}</select>
+        </label>
+      </div>
       <ul>${list}</ul>
     </section>
     <section class="panel">${renderShellActions()}</section>
@@ -365,6 +497,14 @@ function renderHistory() {
 
 function bindHistory() {
   bindShellActions();
+  document.getElementById("history-search")?.addEventListener("input", (e) => {
+    appState.historyFilter.search = e.target.value;
+    renderCurrentRoute();
+  });
+  document.getElementById("history-deck")?.addEventListener("change", (e) => {
+    appState.historyFilter.deckId = e.target.value;
+    renderCurrentRoute();
+  });
   document.querySelectorAll("[data-reading-id]").forEach((el) => {
     el.addEventListener("click", () => {
       navigate(`/reading/${el.getAttribute("data-reading-id")}`);
@@ -378,7 +518,7 @@ function renderSettings() {
       <h2>Settings / Decks ${networkBadge()}</h2>
       <div class="form-grid">
         <label>Default Deck
-          <select id="default-deck">${DEMO_DECKS.map((d) => `<option value="${d.id}" ${d.id === appState.defaults.deckId ? "selected" : ""}>${d.label}</option>`).join("")}</select>
+          <select id="default-deck">${appState.decks.map((d) => `<option value="${d.id}" ${d.id === appState.defaults.deckId ? "selected" : ""}>${escapeHtml(d.label)}</option>`).join("")}</select>
         </label>
         <label>Default Card Count
           <select id="default-count">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}" ${n === appState.defaults.cardCount ? "selected" : ""}>${n}</option>`).join("")}</select>
@@ -398,7 +538,7 @@ function bindSettings() {
   document.getElementById("save-defaults")?.addEventListener("click", () => {
     appState.defaults = {
       deckId: document.getElementById("default-deck").value,
-      cardCount: Number(document.getElementById("default-count").value),
+      cardCount: clampCardCount(document.getElementById("default-count").value),
     };
     storage.saveDefaults(appState.defaults);
     appState.draft.deckId = appState.defaults.deckId;
@@ -416,7 +556,7 @@ function renderHelp() {
       <p><strong>iOS:</strong> Share -> Add to Home Screen</p>
       <p><strong>Android:</strong> Add to Home Screen from browser menu</p>
       <p><strong>Desktop:</strong> Use browser install option.</p>
-      <p><strong>Offline:</strong> In this initial phase, reading save is online-only.</p>
+      <p><strong>Offline:</strong> Reading save stays online-only in this phase.</p>
     </section>
     <section class="panel">${renderShellActions()}</section>
   `;
