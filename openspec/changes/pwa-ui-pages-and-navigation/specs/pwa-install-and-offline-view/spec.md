@@ -1,14 +1,14 @@
 ## ADDED Requirements
 
 ### Requirement: Install help SHALL be explicitly available in UI
-The system SHALL provide an Install & Offline Help surface reachable from primary navigation.
+The system SHALL provide Install & Offline Help guidance within Settings/Decks and make it easy to find in standard navigation flow.
 
 #### Scenario: User seeks install instructions
-- **WHEN** the user opens Install & Offline Help
+- **WHEN** the user opens Settings/Decks
 - **THEN** the system shows install guidance for major mobile platforms and desktop browsers
 
 #### Scenario: Platform-specific install guidance is present
-- **WHEN** the user views Install & Offline Help
+- **WHEN** the user views install guidance in Settings/Decks
 - **THEN** the system provides distinct guidance for iOS, Android, and desktop installation paths
 
 ### Requirement: Deck assets SHALL cache on first use per deck
