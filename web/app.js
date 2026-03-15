@@ -6,7 +6,7 @@ const APP_ROUTES = {
   HELP: "/help/install-offline",
 };
 
-const DECK_DEFS = [
+const LEGACY_DECK_DEFS = [
   {
     id: "cbd-tarot",
     label: "Tarot de Marseille (CBD)",
@@ -25,6 +25,7 @@ const DECK_DEFS = [
 
 const DECK_CACHE_STORE = "card_reader_cached_decks";
 const DECK_CACHE_NAME = "deck-assets-v1";
+const QUESTION_PLACEHOLDER = "The question for this reading";
 
 const storage = {
   loadJSON(key, fallbackValue) {
@@ -38,7 +39,7 @@ const storage = {
   load() {
     return {
       defaults: this.loadJSON("card_reader_defaults", {
-        deckId: DECK_DEFS[0].id,
+        deckId: "",
         cardCount: 3,
       }),
       readings: this.loadJSON("card_reader_readings", []),
@@ -59,13 +60,14 @@ const storage = {
 const appState = {
   network: navigator.onLine ? "online" : "offline",
   decks: [],
-  defaults: { deckId: DECK_DEFS[0].id, cardCount: 3 },
+  defaults: { deckId: "", cardCount: 3 },
   draft: {
     question: "",
-    deckId: DECK_DEFS[0].id,
+    deckId: "",
     cardCount: 3,
     drawnCards: [],
     revealed: {},
+    zoomedCardIndex: null,
     stage: "draw",
     interpretationText: "",
   },
@@ -85,7 +87,7 @@ async function bootstrap() {
   const validDeckIds = new Set(appState.decks.map((d) => d.id));
   const defaultDeckId = validDeckIds.has(loaded.defaults.deckId)
     ? loaded.defaults.deckId
-    : DECK_DEFS[0].id;
+    : appState.decks[0].id;
 
   appState.defaults = {
     deckId: defaultDeckId,
@@ -110,6 +112,8 @@ async function bootstrap() {
     appState.network = "offline";
     renderCurrentRoute();
   });
+  window.addEventListener("keydown", handleGlobalKeydown);
+  bindHeaderNavigation();
 
   renderCurrentRoute();
 }
@@ -121,13 +125,18 @@ function clampCardCount(value) {
 }
 
 async function loadDecks() {
+  const discoveredDefs = await fetchDeckDefinitions();
   const loadedDecks = [];
-  for (const def of DECK_DEFS) {
+  for (const def of discoveredDefs) {
     try {
       const res = await fetch(def.manifestPath);
       if (!res.ok) throw new Error(`manifest ${def.id} not found`);
       const manifest = await res.json();
-      const cards = (Array.isArray(manifest) ? manifest : [])
+      const manifestMeta = Array.isArray(manifest) ? {} : (manifest || {});
+      const manifestCards = Array.isArray(manifest)
+        ? manifest
+        : (Array.isArray(manifestMeta.cards) ? manifestMeta.cards : []);
+      const cards = manifestCards
         .filter((item) => item && item.filename)
         .map((item) => ({
           id: String(item.index ?? item.filename),
@@ -138,8 +147,12 @@ async function loadDecks() {
       if (cards.length > 0) {
         loadedDecks.push({
           id: def.id,
-          label: def.label,
+          label: String(manifestMeta.menuName || def.label || def.id),
           cardback: def.cardback,
+          description: String(manifestMeta.description || ""),
+          license: String(manifestMeta.license || ""),
+          attribution: String(manifestMeta.attribution || ""),
+          url: String(manifestMeta.url || ""),
           cards,
         });
       }
@@ -162,6 +175,28 @@ async function loadDecks() {
     }];
 }
 
+async function fetchDeckDefinitions() {
+  try {
+    const res = await fetch("/api/decks");
+    if (!res.ok) throw new Error("deck discovery failed");
+    const raw = await res.json();
+    const defs = Array.isArray(raw) ? raw : [];
+    const normalized = defs
+      .filter((d) => d && d.id && d.manifestPath && d.basePath && d.cardback)
+      .map((d) => ({
+        id: String(d.id),
+        label: String(d.label || d.id),
+        manifestPath: String(d.manifestPath),
+        basePath: String(d.basePath),
+        cardback: String(d.cardback),
+      }));
+    if (normalized.length > 0) return normalized;
+  } catch (_) {
+    // Fall through to legacy definitions.
+  }
+  return LEGACY_DECK_DEFS;
+}
+
 function deckById(deckId) {
   return appState.decks.find((d) => d.id === deckId) || appState.decks[0];
 }
@@ -181,7 +216,7 @@ function parseRoute(pathname) {
   if (pathname === "/interpret") return { name: "legacy-interpret" };
   if (pathname === APP_ROUTES.HISTORY) return { name: "history" };
   if (pathname === APP_ROUTES.SETTINGS) return { name: "settings" };
-  if (pathname === APP_ROUTES.HELP) return { name: "help" };
+  if (pathname === APP_ROUTES.HELP) return { name: "settings" };
 
   const readingMatch = pathname.match(/^\/reading\/([^/]+)$/);
   if (readingMatch) return { name: "reading", readingId: readingMatch[1] };
@@ -219,9 +254,11 @@ function renderCurrentRoute() {
 
   const app = document.getElementById("app");
   if (!app) return;
+  document.body.classList.toggle("zoom-open", appState.draft.zoomedCardIndex !== null);
 
   switch (route.name) {
     case "home":
+      appState.draft.question = "";
       app.innerHTML = renderHome();
       bindHome();
       break;
@@ -241,36 +278,79 @@ function renderCurrentRoute() {
       app.innerHTML = renderSettings();
       bindSettings();
       break;
-    case "help":
-      app.innerHTML = renderHelp();
-      bindHelp();
-      break;
     default:
       app.innerHTML = "<section class='panel'><h2>Not Found</h2></section>";
   }
+  syncHeaderNavigation();
 }
 
 function networkBadge() {
   return appState.network === "online"
-    ? "<span class='pill'>Online</span>"
-    : "<span class='pill'>Offline</span>";
+    ? "<span class='pill online'>Online</span>"
+    : "<span class='pill offline'>Offline</span>";
 }
 
-function renderShellActions() {
-  return `
-    <div class="button-row">
-      <button class="secondary" data-nav="${APP_ROUTES.HOME}">Home</button>
-      <button class="secondary" data-nav="${APP_ROUTES.HISTORY}">History</button>
-      <button class="secondary" data-nav="${APP_ROUTES.SETTINGS}">Settings</button>
-      <button class="secondary" data-nav="${APP_ROUTES.HELP}">Install Help</button>
-    </div>
-  `;
-}
+function bindHeaderNavigation() {
+  const menu = document.getElementById("header-menu");
+  const toggle = document.getElementById("header-menu-toggle");
+  if (!menu || !toggle) return;
 
-function bindShellActions() {
-  document.querySelectorAll("[data-nav]").forEach((el) => {
-    el.addEventListener("click", () => navigate(el.getAttribute("data-nav")));
+  document.querySelectorAll("[data-header-nav]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const target = el.getAttribute("data-header-nav");
+      if (!target) return;
+      closeHeaderMenu();
+      if (window.location.pathname !== target) {
+        navigate(target);
+      }
+    });
   });
+
+  toggle.addEventListener("click", () => {
+    const isOpen = menu.classList.toggle("open");
+    toggle.setAttribute("aria-expanded", String(isOpen));
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!menu.classList.contains("open")) return;
+    if (menu.contains(event.target) || toggle.contains(event.target)) return;
+    closeHeaderMenu();
+  });
+
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 820) {
+      closeHeaderMenu();
+    }
+  });
+}
+
+function closeHeaderMenu() {
+  const menu = document.getElementById("header-menu");
+  const toggle = document.getElementById("header-menu-toggle");
+  if (!menu || !toggle) return;
+  menu.classList.remove("open");
+  toggle.setAttribute("aria-expanded", "false");
+}
+
+function syncHeaderNavigation() {
+  const currentPath = window.location.pathname;
+  document.querySelectorAll("[data-header-nav]").forEach((el) => {
+    const target = el.getAttribute("data-header-nav");
+    const active = target === currentPath || (currentPath === APP_ROUTES.HELP && target === APP_ROUTES.SETTINGS);
+    el.classList.toggle("nav-active", Boolean(active));
+  });
+}
+
+function renderSectionHeader(title, subtitle = "") {
+  return `
+    <header class="section-header">
+      <div>
+        <h2>${escapeHtml(title)}</h2>
+        ${subtitle ? `<p class="section-subtitle">${escapeHtml(subtitle)}</p>` : ""}
+      </div>
+      ${networkBadge()}
+    </header>
+  `;
 }
 
 function renderHome() {
@@ -281,10 +361,10 @@ function renderHome() {
 
   return `
     <section class="panel">
-      <h2>New Reading ${networkBadge()}</h2>
+      ${renderSectionHeader("New Reading")}
       <div class="form-grid">
         <label>Question
-          <input id="question" type="text" value="${escapeHtml(appState.draft.question)}" />
+          <input id="question" type="text" value="${escapeHtml(appState.draft.question)}" placeholder="${escapeHtml(QUESTION_PLACEHOLDER)}" />
         </label>
         <label>Deck
           <select id="deck">${deckOptions}</select>
@@ -294,17 +374,33 @@ function renderHome() {
         </label>
       </div>
       <div class="button-row">
-        <button id="start-draw">Start Draw</button>
+        <button id="start-draw">Draw cards</button>
       </div>
     </section>
-    <section class="panel">${renderShellActions()}</section>
   `;
 }
 
 function bindHome() {
-  bindShellActions();
-  document.getElementById("question")?.addEventListener("input", (e) => {
+  const questionInput = document.getElementById("question");
+  const startDraw = async () => {
+    appState.draft.question = (questionInput?.value || "").trim();
+    if (!canStartDraw()) return;
+    await cacheDeckAssets(appState.draft.deckId);
+    appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
+    appState.draft.revealed = {};
+    appState.draft.zoomedCardIndex = null;
+    appState.draft.stage = "draw";
+    appState.draft.interpretationText = "";
+    navigate(APP_ROUTES.DRAW);
+  };
+
+  questionInput?.addEventListener("input", (e) => {
     appState.draft.question = e.target.value;
+  });
+  questionInput?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    startDraw();
   });
   document.getElementById("deck")?.addEventListener("change", (e) => {
     appState.draft.deckId = e.target.value;
@@ -312,15 +408,7 @@ function bindHome() {
   document.getElementById("card-count")?.addEventListener("change", (e) => {
     appState.draft.cardCount = clampCardCount(e.target.value);
   });
-  document.getElementById("start-draw")?.addEventListener("click", async () => {
-    if (!canStartDraw()) return;
-    await cacheDeckAssets(appState.draft.deckId);
-    appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
-    appState.draft.revealed = {};
-    appState.draft.stage = "draw";
-    appState.draft.interpretationText = "";
-    navigate(APP_ROUTES.DRAW);
-  });
+  document.getElementById("start-draw")?.addEventListener("click", startDraw);
 }
 
 function drawCards(deckId, count) {
@@ -345,11 +433,15 @@ function drawCards(deckId, count) {
 
 function renderDraw() {
   const deck = deckById(appState.draft.deckId);
+  if (appState.draft.zoomedCardIndex !== null && !appState.draft.revealed[appState.draft.zoomedCardIndex]) {
+    appState.draft.zoomedCardIndex = null;
+  }
+
   const slots = appState.draft.drawnCards.map((card, idx) => {
     const isRevealed = Boolean(appState.draft.revealed[idx]);
     if (isRevealed) {
       return `
-        <button class="card-slot secondary" data-reveal="${idx}">
+        <button class="card-slot secondary" data-reveal="${idx}" data-zoomable="true">
           ${card.imagePath ? `<img class="card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" loading="lazy" />` : ""}
           <span>${escapeHtml(card.name)}</span>
         </button>
@@ -365,18 +457,16 @@ function renderDraw() {
 
   return `
     <section class="panel">
-      <h2>Draw Cards ${networkBadge()}</h2>
-      <p class="muted">${escapeHtml(appState.draft.question)}</p>
-      <p class="muted">Deck: ${escapeHtml(deck.label)}</p>
-      <div class="cards">${slots}</div>
+      ${renderSectionHeader(appState.draft.question || "Draw Cards")}
+      <div class="cards" style="--draw-card-count:${Math.max(appState.draft.drawnCards.length, 1)}">${slots}</div>
       <div class="button-row">
         <button id="reveal-all" class="secondary">Reveal All</button>
         ${appState.draft.stage === "draw"
-          ? "<button id='to-interpret'>Continue</button>"
+          ? "<button id='to-interpret'>Start your interpretation</button>"
           : "<button id='back-to-reveal' class='secondary'>Back</button>"}
       </div>
       ${appState.draft.stage === "interpret" ? `
-      <hr>
+      <hr class="separator">
       <label>Interpretation
         <textarea id="interpretation">${escapeHtml(appState.draft.interpretationText)}</textarea>
       </label>
@@ -386,15 +476,22 @@ function renderDraw() {
       ${appState.network === "offline" ? "<p class='muted'>Saving is online-only. Share -> Save to File is still available for existing readings.</p>" : ""}
       ` : ""}
     </section>
-    <section class="panel">${renderShellActions()}</section>
+    ${renderCardZoomOverlay()}
   `;
 }
 
 function bindDraw() {
-  bindShellActions();
   document.querySelectorAll("[data-reveal]").forEach((el) => {
+    el.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+    });
     el.addEventListener("click", () => {
       const idx = Number(el.getAttribute("data-reveal"));
+      if (appState.draft.revealed[idx]) {
+        appState.draft.zoomedCardIndex = idx;
+        renderCurrentRoute();
+        return;
+      }
       appState.draft.revealed[idx] = true;
       renderCurrentRoute();
     });
@@ -406,10 +503,12 @@ function bindDraw() {
     renderCurrentRoute();
   });
   document.getElementById("to-interpret")?.addEventListener("click", () => {
+    appState.draft.zoomedCardIndex = null;
     appState.draft.stage = "interpret";
     renderCurrentRoute();
   });
   document.getElementById("back-to-reveal")?.addEventListener("click", () => {
+    appState.draft.zoomedCardIndex = null;
     appState.draft.stage = "draw";
     renderCurrentRoute();
   });
@@ -429,10 +528,163 @@ function bindDraw() {
       cards: appState.draft.drawnCards,
       interpretation: appState.draft.interpretationText,
     };
+    appState.draft.zoomedCardIndex = null;
     appState.readings.unshift(reading);
     storage.saveReadings(appState.readings);
     navigate(`/reading/${id}`);
   });
+
+  bindCardZoomOverlay();
+}
+
+function renderCardZoomOverlay() {
+  const idx = appState.draft.zoomedCardIndex;
+  if (idx === null || idx < 0 || idx >= appState.draft.drawnCards.length) return "";
+
+  const deck = deckById(appState.draft.deckId);
+  const card = appState.draft.drawnCards[idx];
+  const isRevealed = Boolean(appState.draft.revealed[idx]);
+  const total = appState.draft.drawnCards.length;
+  const countLabel = `${idx + 1} of ${total}`;
+  const faceDownLabel = "Face down - click to turn over";
+
+  return `
+    <div class="card-zoom-backdrop" id="card-zoom-backdrop" role="dialog" aria-modal="true" aria-label="Card zoom view">
+      <div class="card-zoom-stage" id="card-zoom-stage">
+        <figure class="card-zoom-figure" id="card-zoom-figure">
+          ${isRevealed
+      ? `${card.imagePath ? `<img class="card-zoom-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" />` : "<div class='card-zoom-placeholder'>Revealed card</div>"}`
+      : `
+              <button class="card-zoom-flip" id="card-zoom-flip" type="button" aria-label="Turn card over">
+                ${deck.cardback ? `<img class="card-zoom-image" src="${escapeHtml(deck.cardback)}" alt="Card back" />` : "<div class='card-zoom-placeholder'>Face Down</div>"}
+              </button>
+            `}
+          <figcaption class="card-zoom-caption">
+            <strong>${isRevealed ? escapeHtml(card.name) : faceDownLabel}</strong>
+            <span class="muted">${countLabel} · Swipe left/right or use arrow keys · Swipe up/down or press Escape to close</span>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  `;
+}
+
+function getDrawnCardIndices() {
+  return appState.draft.drawnCards
+    .map((_, idx) => idx)
+    .filter((idx) => idx >= 0);
+}
+
+function shiftZoomedCard(delta) {
+  const indices = getDrawnCardIndices();
+  if (indices.length <= 1) return;
+
+  const current = appState.draft.zoomedCardIndex;
+  const currentPos = indices.indexOf(current);
+  if (currentPos < 0) return;
+
+  const nextPos = (currentPos + delta + indices.length) % indices.length;
+  appState.draft.zoomedCardIndex = indices[nextPos];
+  renderCurrentRoute();
+}
+
+function closeCardZoom() {
+  if (appState.draft.zoomedCardIndex === null) return;
+  appState.draft.zoomedCardIndex = null;
+  renderCurrentRoute();
+}
+
+function bindCardZoomOverlay() {
+  const backdrop = document.getElementById("card-zoom-backdrop");
+  const figure = document.getElementById("card-zoom-figure");
+  if (!backdrop || !figure) return;
+
+  document.getElementById("card-zoom-flip")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const idx = appState.draft.zoomedCardIndex;
+    if (idx === null) return;
+    appState.draft.revealed[idx] = true;
+    renderCurrentRoute();
+  });
+
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop) {
+      closeCardZoom();
+    }
+  });
+
+  figure.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+
+  const swipeState = { startX: 0, startY: 0 };
+  const minSwipeDistance = 42;
+
+  function onStart(x, y) {
+    swipeState.startX = x;
+    swipeState.startY = y;
+  }
+
+  function onEnd(x, y) {
+    const dx = x - swipeState.startX;
+    const dy = y - swipeState.startY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    if (absX < minSwipeDistance && absY < minSwipeDistance) return;
+    if (absX > absY) {
+      shiftZoomedCard(dx < 0 ? 1 : -1);
+      return;
+    }
+    closeCardZoom();
+  }
+
+  figure.addEventListener("touchstart", (event) => {
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    onStart(touch.clientX, touch.clientY);
+  }, { passive: true });
+  figure.addEventListener("touchend", (event) => {
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    onEnd(touch.clientX, touch.clientY);
+  });
+
+  let pointerActive = false;
+  figure.addEventListener("pointerdown", (event) => {
+    pointerActive = true;
+    onStart(event.clientX, event.clientY);
+  });
+  figure.addEventListener("pointerup", (event) => {
+    if (!pointerActive) return;
+    pointerActive = false;
+    onEnd(event.clientX, event.clientY);
+  });
+  figure.addEventListener("pointercancel", () => {
+    pointerActive = false;
+  });
+}
+
+function handleGlobalKeydown(event) {
+  if (appState.draft.zoomedCardIndex === null) return;
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeCardZoom();
+    return;
+  }
+
+  if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+    event.preventDefault();
+    shiftZoomedCard(-1);
+    return;
+  }
+
+  if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+    event.preventDefault();
+    shiftZoomedCard(1);
+  }
 }
 
 function renderReading(readingId) {
@@ -441,23 +693,22 @@ function renderReading(readingId) {
 
   return `
     <section class="panel">
-      <h2>Reading Detail ${networkBadge()}</h2>
-      <p><strong>Date:</strong> ${new Date(reading.createdAt).toLocaleString()}</p>
-      <p><strong>Deck:</strong> ${escapeHtml(reading.deckLabel || deckLabel(reading.deckId))}</p>
-      <p><strong>Question:</strong> ${escapeHtml(reading.question)}</p>
-      <p><strong>Cards:</strong> ${reading.cards.map((c) => escapeHtml(c.name)).join(", ")}</p>
-      <p><strong>Interpretation:</strong></p>
-      <p>${escapeHtml(reading.interpretation || "(none)")}</p>
+      ${renderSectionHeader("Reading Detail", "Review and share this saved reading.")}
+      <ul class="content-list">
+        <li><strong>Date:</strong> ${new Date(reading.createdAt).toLocaleString()}</li>
+        <li><strong>Question:</strong> ${escapeHtml(reading.question)}</li>
+        <li><strong>Deck:</strong> ${escapeHtml(reading.deckLabel || deckLabel(reading.deckId))}</li>
+        <li><strong>Cards:</strong> ${reading.cards.map((c) => escapeHtml(c.name)).join(", ")}</li>
+        <li><strong>Interpretation:</strong> ${escapeHtml(reading.interpretation || "(none)")}</li>
+      </ul>
       <div class="button-row">
         <button id="share-reading" class="secondary">Share Reading</button>
       </div>
     </section>
-    <section class="panel">${renderShellActions()}</section>
   `;
 }
 
 function bindReading() {
-  bindShellActions();
   document.getElementById("share-reading")?.addEventListener("click", () => {
     const route = parseRoute(window.location.pathname);
     const reading = appState.readings.find((r) => r.id === route.readingId);
@@ -489,15 +740,20 @@ function renderHistory() {
   const list = filteredReadings().length > 0
     ? filteredReadings().map((r) => `
       <li>
-        <button class="secondary" data-reading-id="${r.id}">
-          ${new Date(r.createdAt).toLocaleDateString()} • ${escapeHtml(r.deckLabel || deckLabel(r.deckId))} • ${escapeHtml(r.question.slice(0, 48))}
-        </button>
+        <div class="history-row">
+          <button class="secondary history-open" data-reading-id="${r.id}">
+            ${new Date(r.createdAt).toLocaleDateString()} • ${escapeHtml(r.deckLabel || deckLabel(r.deckId))} • ${escapeHtml(r.question.slice(0, 48))}
+          </button>
+          <button class="secondary history-delete" data-delete-reading-id="${r.id}" aria-label="Delete reading" title="Delete reading">
+            <img src="/icons/cancelled-svgrepo-com.svg" alt="" />
+          </button>
+        </div>
       </li>`).join("")
     : "<li class='muted'>No readings match this filter.</li>";
 
   return `
     <section class="panel">
-      <h2>History ${networkBadge()}</h2>
+      ${renderSectionHeader("History", "Find and revisit previous readings.")}
       <div class="form-grid">
         <label>Search
           <input id="history-search" type="text" value="${escapeHtml(appState.historyFilter.search)}" placeholder="Search question or interpretation" />
@@ -506,14 +762,12 @@ function renderHistory() {
           <select id="history-deck">${deckOptions}</select>
         </label>
       </div>
-      <ul>${list}</ul>
+      <ul class="reading-list">${list}</ul>
     </section>
-    <section class="panel">${renderShellActions()}</section>
   `;
 }
 
 function bindHistory() {
-  bindShellActions();
   document.getElementById("history-search")?.addEventListener("input", (e) => {
     appState.historyFilter.search = e.target.value;
     renderCurrentRoute();
@@ -527,6 +781,19 @@ function bindHistory() {
       navigate(`/reading/${el.getAttribute("data-reading-id")}`);
     });
   });
+  document.querySelectorAll("[data-delete-reading-id]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const readingId = el.getAttribute("data-delete-reading-id");
+      if (!readingId) return;
+      const reading = appState.readings.find((r) => r.id === readingId);
+      const label = reading ? `"${reading.question || "(untitled)"}"` : "this reading";
+      const confirmed = window.confirm(`Delete ${label} from history?`);
+      if (!confirmed) return;
+      appState.readings = appState.readings.filter((r) => r.id !== readingId);
+      storage.saveReadings(appState.readings);
+      renderCurrentRoute();
+    });
+  });
 }
 
 function renderSettings() {
@@ -537,7 +804,7 @@ function renderSettings() {
 
   return `
     <section class="panel">
-      <h2>Settings / Decks ${networkBadge()}</h2>
+      ${renderSectionHeader("Settings & Decks", "Choose defaults and manage offline deck assets.")}
       <div class="form-grid">
         <label>Default Deck
           <select id="default-deck">${appState.decks.map((d) => `<option value="${d.id}" ${d.id === appState.defaults.deckId ? "selected" : ""}>${escapeHtml(d.label)}</option>`).join("")}</select>
@@ -551,15 +818,44 @@ function renderSettings() {
         <button id="clear-cache" class="secondary">Clear Deck Cache</button>
         <button id="share-archive" class="secondary">Share Archive</button>
       </div>
+      <div class="settings-sections">
+        <section class="share-option settings-section">
+          <h4>Install & Offline Help</h4>
+          <ul class="content-list">
+            <li><strong>iOS:</strong> Share -> Add to Home Screen</li>
+            <li><strong>Android:</strong> Add to Home Screen from browser menu</li>
+            <li><strong>Desktop:</strong> Use browser install option</li>
+            <li><strong>Offline:</strong> Existing readings can be shared to file offline; message/email sharing needs internet</li>
+          </ul>
+        </section>
+        <section class="share-option settings-section">
+          <h4>Add a New Deck</h4>
+          <ul class="content-list">
+            <li>Create a folder at <code>web/decks/&lt;deck-id&gt;</code> using lowercase kebab-case for <code>deck-id</code> (example: <code>my-art-deck</code>).</li>
+            <li>Add a manifest named exactly <code>&lt;deck-id&gt;.json</code> in that folder (example: <code>my-art-deck.json</code>).</li>
+            <li>Manifest format: a JSON object with <code>menuName</code>, <code>description</code>, <code>license</code>, <code>attribution</code>, optional <code>url</code>, and <code>cards</code> array.</li>
+            <li>In <code>cards</code>, each card object must include <code>filename</code>, and can optionally include <code>index</code> and <code>name</code>.</li>
+            <li>Place all card image files referenced by <code>filename</code> in the same deck folder.</li>
+            <li>Add a required card back image named exactly <code>cardback.jpg</code> in the same folder.</li>
+            <li>Refresh the app after adding files; decks are discovered automatically from the <code>web/decks</code> folder.</li>
+          </ul>
+        </section>
+        <section class="share-option settings-section">
+          <h4>Licenses & Attribution</h4>
+          <ul class="content-list">
+            <li><strong>Icons:</strong> Industrial Sharp UI Icons by Siemens (MIT License).</li>
+            <li><strong>CBD Tarot de Marseille:</strong> Creative Commons BY-NC-SA 3.0 International. Credit: CBD Tarot de Marseille by Dr. Yoav Ben-Dov, <a href="https://www.cbdtarot.com" target="_blank" rel="noopener noreferrer">www.cbdtarot.com</a>.</li>
+            <li><strong>Rider-Waite Tarot:</strong> Public Domain. Source: <a href="https://sacred-texts.com/tarot/index.htm" target="_blank" rel="noopener noreferrer">sacred-texts.com/tarot/index.htm</a>.</li>
+          </ul>
+        </section>
+      </div>
       <p><strong>Deck cache status</strong></p>
-      <ul>${cacheRows}</ul>
+      <ul class="content-list">${cacheRows}</ul>
     </section>
-    <section class="panel">${renderShellActions()}</section>
   `;
 }
 
 function bindSettings() {
-  bindShellActions();
   document.getElementById("save-defaults")?.addEventListener("click", () => {
     appState.defaults = {
       deckId: document.getElementById("default-deck").value,
@@ -576,24 +872,6 @@ function bindSettings() {
   document.getElementById("share-archive")?.addEventListener("click", () => {
     openShareSheet({ kind: "archive" });
   });
-}
-
-function renderHelp() {
-  return `
-    <section class="panel">
-      <h2>Install & Offline Help</h2>
-      <p><strong>iOS:</strong> Share -> Add to Home Screen</p>
-      <p><strong>Android:</strong> Add to Home Screen from browser menu</p>
-      <p><strong>Desktop:</strong> Use browser install option.</p>
-      <p><strong>Deck Caching:</strong> Deck assets are cached on first use per deck.</p>
-      <p><strong>Offline:</strong> Existing readings can be shared to file offline; message/email sharing needs internet.</p>
-    </section>
-    <section class="panel">${renderShellActions()}</section>
-  `;
-}
-
-function bindHelp() {
-  bindShellActions();
 }
 
 async function cacheDeckAssets(deckId) {
@@ -632,8 +910,16 @@ function openShareSheet(params) {
   const isArchive = kind === "archive";
   const title = isArchive ? "Share Archive" : "Share Reading";
   const subtitle = isArchive
-    ? "Choose how to share your full reading archive"
+    ? "Choose one or more readings, then select how to share"
     : "Choose how to share this reading";
+  const archiveOptions = isArchive
+    ? appState.readings.map((reading) => `
+        <label class="archive-option">
+          <input type="checkbox" data-archive-reading-id="${reading.id}" checked />
+          <span>${escapeHtml(new Date(reading.createdAt).toLocaleDateString())} • ${escapeHtml(reading.question || "(untitled)")}</span>
+        </label>
+      `).join("")
+    : "";
 
   const disabled = appState.network === "offline";
   const body = `
@@ -642,9 +928,20 @@ function openShareSheet(params) {
         <h3>${title}</h3>
         <p class="muted">${subtitle}</p>
         ${disabled ? "<p class='muted'>You're offline. Save to File is available; message and email sharing need internet.</p>" : ""}
+        ${isArchive ? `
+        <div class="share-option archive-picker">
+          <h4>Readings to include</h4>
+          <div class="button-row">
+            <button type="button" class="secondary" data-archive-select="all">Select All</button>
+            <button type="button" class="secondary" data-archive-select="none">Select None</button>
+          </div>
+          <div class="archive-options" id="archive-options">
+            ${archiveOptions || "<p class='muted'>No readings available.</p>"}
+          </div>
+        </div>` : ""}
         <div class="share-option">
           <h4>Save to File</h4>
-          <p class="muted">${isArchive ? "Download full archive as JSON or Text" : "Download as JSON or Text"}</p>
+          <p class="muted">${isArchive ? "Download selected readings as JSON or Text" : "Download as Text or JSON. JSON includes card image links."}</p>
           <div class="button-row">
             <button data-share="save-text">Save as Text</button>
             <button class="secondary" data-share="save-json">Save as JSON</button>
@@ -657,7 +954,7 @@ function openShareSheet(params) {
         </div>
         <div class="share-option">
           <h4>Send as Email ${disabled ? "<span class='pill'>Online required</span>" : ""}</h4>
-          <p class="muted">Open your email app with this content</p>
+          <p class="muted">Create an HTML email draft with inline card images</p>
           <button data-share="email" ${disabled ? "disabled" : ""}>Send as Email</button>
         </div>
         <div class="button-row">
@@ -679,6 +976,26 @@ function openShareSheet(params) {
     if (event.target === backdrop) closeSheet();
   });
 
+  function getSelectedArchiveIds() {
+    return Array.from(backdrop.querySelectorAll("[data-archive-reading-id]:checked"))
+      .map((input) => input.getAttribute("data-archive-reading-id"))
+      .filter(Boolean);
+  }
+
+  function setArchiveSelection(mode) {
+    const shouldCheck = mode === "all";
+    backdrop.querySelectorAll("[data-archive-reading-id]").forEach((input) => {
+      input.checked = shouldCheck;
+    });
+  }
+
+  backdrop.querySelectorAll("[data-archive-select]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const mode = button.getAttribute("data-archive-select");
+      setArchiveSelection(mode);
+    });
+  });
+
   backdrop.querySelectorAll("[data-share]").forEach((button) => {
     button.addEventListener("click", async () => {
       const action = button.getAttribute("data-share");
@@ -688,11 +1005,10 @@ function openShareSheet(params) {
       }
 
       const payload = isArchive
-        ? buildArchivePayload()
+        ? buildArchivePayload(getSelectedArchiveIds())
         : buildReadingPayload(params.reading);
       if (!payload) {
-        alert("No readings available to share yet.");
-        closeSheet();
+        alert(isArchive ? "Select at least one reading to share." : "No readings available to share yet.");
         return;
       }
 
@@ -708,11 +1024,14 @@ function openShareSheet(params) {
       }
 
       if (action === "message") {
-        await sendAsMessage(payload.shareTitle, payload.textContent);
+        await sendAsMessage(payload.shareTitle, payload.messageTextContent || payload.textContent);
         return;
       }
       if (action === "email") {
-        sendAsEmail(payload.emailSubject, payload.textContent);
+        const sent = await sendAsEmail(payload);
+        if (sent) {
+          closeSheet();
+        }
       }
     });
   });
@@ -725,6 +1044,9 @@ function buildReadingPayload(reading) {
   const questionSlug = slugify(reading.question).slice(0, 36) || "untitled";
   const base = `reading-${date}-${deckSlug}-${questionSlug}`;
   const cardList = reading.cards.map((card) => `- ${card.position}. ${card.name}`).join("\n");
+  const imageList = reading.cards
+    .map((card) => `- ${card.position}. ${card.name}: ${absoluteUrl(card.imagePath)}`)
+    .join("\n");
   const textContent = [
     "Question:",
     reading.question,
@@ -741,10 +1063,21 @@ function buildReadingPayload(reading) {
     "Created:",
     reading.createdAt,
   ].join("\n");
+  const messageTextContent = [
+    textContent,
+    "",
+    "Card Image Links:",
+    imageList || "(none)",
+  ].join("\n");
 
   const jsonObject = {
     version: "1.0",
     reading,
+    cardImages: reading.cards.map((card) => ({
+      position: card.position,
+      name: card.name,
+      imageUrl: absoluteUrl(card.imagePath),
+    })),
   };
 
   return {
@@ -752,24 +1085,28 @@ function buildReadingPayload(reading) {
     emailSubject: `Reading - ${date} - ${reading.deckLabel || deckLabel(reading.deckId)}`,
     textFilename: `${base}.txt`,
     jsonFilename: `${base}.json`,
+    emailFilename: `${base}.eml`,
     textContent,
+    messageTextContent,
     jsonContent: JSON.stringify(jsonObject, null, 2),
+    reading,
   };
 }
 
-function buildArchivePayload() {
-  if (appState.readings.length === 0) return null;
+function buildArchivePayload(selectedIds = []) {
+  const selectedReadings = appState.readings.filter((reading) => selectedIds.includes(reading.id));
+  if (selectedReadings.length === 0) return null;
   const stamp = localTimestamp(new Date().toISOString());
   const textFilename = `reading-archive-${stamp}.txt`;
   const jsonFilename = `reading-archive-${stamp}.json`;
   const header = [
     "Reading Archive",
-    `Total Readings: ${appState.readings.length}`,
+    `Total Readings: ${selectedReadings.length}`,
     `Exported: ${new Date().toISOString()}`,
     "",
   ];
 
-  const blocks = appState.readings.map((reading, index) => {
+  const blocks = selectedReadings.map((reading, index) => {
     const cards = reading.cards.map((card) => card.name).join(", ");
     return [
       "---",
@@ -787,8 +1124,8 @@ function buildArchivePayload() {
   const jsonObject = {
     version: "1.0",
     exportedAt: new Date().toISOString(),
-    totalReadings: appState.readings.length,
-    readings: appState.readings,
+    totalReadings: selectedReadings.length,
+    readings: selectedReadings,
   };
 
   return {
@@ -796,6 +1133,7 @@ function buildArchivePayload() {
     emailSubject: `Reading Archive - ${localDate(new Date().toISOString())}`,
     textFilename,
     jsonFilename,
+    emailFilename: `reading-archive-${stamp}.eml`,
     textContent: header.concat(blocks).join("\n"),
     jsonContent: JSON.stringify(jsonObject, null, 2),
   };
@@ -828,9 +1166,30 @@ async function sendAsMessage(title, text) {
   }
 }
 
-function sendAsEmail(subject, body) {
-  const mailto = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  window.location.href = mailto;
+async function sendAsEmail(payload) {
+  if (!payload) return false;
+
+  try {
+    const emailFile = await buildEmailFile(payload);
+    if (navigator.share && navigator.canShare?.({ files: [emailFile] })) {
+      await navigator.share({
+        title: payload.emailSubject,
+        text: "Open with an email app to send this HTML reading draft.",
+        files: [emailFile],
+      });
+      return true;
+    }
+
+    downloadBlob(emailFile.name, emailFile, emailFile.type || "message/rfc822");
+    alert("Downloaded an HTML email draft because direct email handoff is not available on this device.");
+    return true;
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      return false;
+    }
+    alert("Couldn't prepare the email draft. You can Save to File instead.");
+    return false;
+  }
 }
 
 function sanitizeFilename(filename) {
@@ -842,6 +1201,136 @@ function sanitizeFilename(filename) {
     .slice(0, 96);
 }
 
+function downloadBlob(filename, blob, mimeType = blob.type) {
+  const url = URL.createObjectURL(new Blob([blob], { type: mimeType }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = sanitizeFilename(filename);
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function buildEmailFile(payload) {
+  const htmlBody = payload.reading
+    ? await buildReadingEmailHtml(payload.reading)
+    : buildArchiveEmailHtml(payload.textContent, payload.emailSubject);
+  const emlContent = buildEmlDocument(payload.emailSubject, htmlBody, payload.textContent);
+  return new File([emlContent], sanitizeFilename(payload.emailFilename || `${slugify(payload.emailSubject || "reading")}.eml`), {
+    type: "message/rfc822",
+  });
+}
+
+async function buildReadingEmailHtml(reading) {
+  const imageCards = await Promise.all(reading.cards.map(async (card) => ({
+    position: card.position,
+    name: card.name,
+    imageDataUrl: await fetchImageDataUrl(card.imagePath),
+  })));
+
+  const cardMarkup = imageCards.map((card) => `
+    <section style="margin:0 0 24px;">
+      <h3 style="margin:0 0 10px;font:600 18px/1.4 Georgia,serif;color:#2f241d;">${escapeHtml(card.position)}. ${escapeHtml(card.name)}</h3>
+      ${card.imageDataUrl
+    ? `<img src="${card.imageDataUrl}" alt="${escapeHtml(card.name)}" style="display:block;width:100%;max-width:320px;height:auto;border:1px solid #d8c8b3;border-radius:12px;background:#f5efe6;" />`
+    : "<p style='margin:0;color:#6a5648;'>Image unavailable.</p>"}
+    </section>
+  `).join("");
+
+  return `
+    <html>
+      <body style="margin:0;padding:24px;background:#f6f0e7;color:#231812;font:16px/1.6 Georgia,serif;">
+        <article style="max-width:680px;margin:0 auto;background:#fffaf4;border:1px solid #e0d2be;border-radius:18px;padding:24px;">
+          <p style="margin:0 0 16px;font-size:13px;color:#7a6658;">${escapeHtml(reading.createdAt)}</p>
+          <h1 style="margin:0 0 18px;font-size:28px;line-height:1.2;color:#2a1f19;">${escapeHtml(reading.question)}</h1>
+          <p style="margin:0 0 20px;"><strong>Deck:</strong> ${escapeHtml(reading.deckLabel || deckLabel(reading.deckId))}</p>
+          <section style="margin:0 0 22px;">
+            <h2 style="margin:0 0 12px;font-size:20px;color:#2f241d;">Cards</h2>
+            ${cardMarkup}
+          </section>
+          <section>
+            <h2 style="margin:0 0 10px;font-size:20px;color:#2f241d;">Interpretation</h2>
+            <p style="margin:0;white-space:pre-wrap;">${escapeHtml(reading.interpretation || "(none)")}</p>
+          </section>
+        </article>
+      </body>
+    </html>
+  `.trim();
+}
+
+function buildArchiveEmailHtml(textContent, subject) {
+  return `
+    <html>
+      <body style="margin:0;padding:24px;background:#f6f0e7;color:#231812;font:16px/1.6 Georgia,serif;">
+        <article style="max-width:680px;margin:0 auto;background:#fffaf4;border:1px solid #e0d2be;border-radius:18px;padding:24px;">
+          <h1 style="margin:0 0 18px;font-size:28px;line-height:1.2;color:#2a1f19;">${escapeHtml(subject)}</h1>
+          <pre style="margin:0;white-space:pre-wrap;font:15px/1.6 Georgia,serif;">${escapeHtml(textContent)}</pre>
+        </article>
+      </body>
+    </html>
+  `.trim();
+}
+
+async function fetchImageDataUrl(path) {
+  const url = absoluteUrl(path);
+  if (!url) return "";
+
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return "";
+    const blob = await response.blob();
+    return await blobToDataUrl(blob);
+  } catch (_) {
+    return "";
+  }
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(reader.error || new Error("Failed to read blob"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function buildEmlDocument(subject, htmlBody, textBody) {
+  const htmlBase64 = encodeBase64Utf8(htmlBody);
+  const textBase64 = encodeBase64Utf8(textBody);
+  return [
+    "MIME-Version: 1.0",
+    `Subject: ${encodeMimeHeader(subject)}`,
+    'Content-Type: multipart/alternative; boundary="card-reader-boundary"',
+    "",
+    "--card-reader-boundary",
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    textBase64,
+    "--card-reader-boundary",
+    'Content-Type: text/html; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    htmlBase64,
+    "--card-reader-boundary--",
+    "",
+  ].join("\r\n");
+}
+
+function encodeBase64Utf8(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replace(/(.{76})/g, "$1\r\n");
+}
+
+function encodeMimeHeader(value) {
+  return `=?UTF-8?B?${encodeBase64Utf8(value).replace(/\r?\n/g, "")}?=`;
+}
+
 function slugify(value) {
   return String(value)
     .normalize("NFKD")
@@ -850,6 +1339,12 @@ function slugify(value) {
     .toLowerCase()
     .replace(/[\s_]+/g, "-")
     .replace(/-+/g, "-");
+}
+
+function absoluteUrl(path) {
+  if (!path) return "";
+  if (/^https?:\/\//i.test(path)) return path;
+  return new URL(path, window.location.origin).toString();
 }
 
 function localDate(isoValue) {

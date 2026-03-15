@@ -1,392 +1,399 @@
-[
-  {
-    "index": 0,
-    "filename": "00-00-the-fool.jpg",
-    "name": "The Fool"
-  },
-  {
-    "index": 1,
-    "filename": "01-01-the-magician.jpg",
-    "name": "The Magician"
-  },
-  {
-    "index": 2,
-    "filename": "02-02-the-high-priestess.jpg",
-    "name": "The High Priestess"
-  },
-  {
-    "index": 3,
-    "filename": "03-03-the-empress.jpg",
-    "name": "The Empress"
-  },
-  {
-    "index": 4,
-    "filename": "04-04-the-emperor.jpg",
-    "name": "The Emperor"
-  },
-  {
-    "index": 5,
-    "filename": "05-05-the-hierophant.jpg",
-    "name": "The Hierophant"
-  },
-  {
-    "index": 6,
-    "filename": "06-06-the-lovers.jpg",
-    "name": "The Lovers"
-  },
-  {
-    "index": 7,
-    "filename": "07-07-the-chariot.jpg",
-    "name": "The Chariot"
-  },
-  {
-    "index": 8,
-    "filename": "08-08-strength.jpg",
-    "name": "Strength"
-  },
-  {
-    "index": 9,
-    "filename": "09-09-the-hermit.jpg",
-    "name": "The Hermit"
-  },
-  {
-    "index": 10,
-    "filename": "10-10-wheel-of-fortune.jpg",
-    "name": "Wheel Of Fortune"
-  },
-  {
-    "index": 11,
-    "filename": "11-11-justice.jpg",
-    "name": "Justice"
-  },
-  {
-    "index": 12,
-    "filename": "12-12-the-hanged-man.jpg",
-    "name": "The Hanged Man"
-  },
-  {
-    "index": 13,
-    "filename": "13-13-death.jpg",
-    "name": "Death"
-  },
-  {
-    "index": 14,
-    "filename": "14-14-temperance.jpg",
-    "name": "Temperance"
-  },
-  {
-    "index": 15,
-    "filename": "15-15-the-devil.jpg",
-    "name": "The Devil"
-  },
-  {
-    "index": 16,
-    "filename": "16-16-the-tower.jpg",
-    "name": "The Tower"
-  },
-  {
-    "index": 17,
-    "filename": "17-17-the-star.jpg",
-    "name": "The Star"
-  },
-  {
-    "index": 18,
-    "filename": "18-18-the-moon.jpg",
-    "name": "The Moon"
-  },
-  {
-    "index": 19,
-    "filename": "19-19-the-sun.jpg",
-    "name": "The Sun"
-  },
-  {
-    "index": 20,
-    "filename": "20-20-judgement.jpg",
-    "name": "Judgement"
-  },
-  {
-    "index": 21,
-    "filename": "21-21-the-world.jpg",
-    "name": "The World"
-  },
-  {
-    "index": 22,
-    "filename": "22-01-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 23,
-    "filename": "23-02-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 24,
-    "filename": "24-03-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 25,
-    "filename": "25-04-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 26,
-    "filename": "26-05-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 27,
-    "filename": "27-06-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 28,
-    "filename": "28-07-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 29,
-    "filename": "29-08-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 30,
-    "filename": "30-09-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 31,
-    "filename": "31-10-of-swords.jpg",
-    "name": "Of Swords"
-  },
-  {
-    "index": 32,
-    "filename": "32-11-page-of-swords.jpg",
-    "name": "Page Of Swords"
-  },
-  {
-    "index": 33,
-    "filename": "33-12-knight-of-swords.jpg",
-    "name": "Knight Of Swords"
-  },
-  {
-    "index": 34,
-    "filename": "34-13-queen-of-swords.jpg",
-    "name": "Queen Of Swords"
-  },
-  {
-    "index": 35,
-    "filename": "35-14-king-of-swords.jpg",
-    "name": "King Of Swords"
-  },
-  {
-    "index": 36,
-    "filename": "36-01-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 37,
-    "filename": "37-02-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 38,
-    "filename": "38-03-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 39,
-    "filename": "39-04-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 40,
-    "filename": "40-05-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 41,
-    "filename": "41-06-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 42,
-    "filename": "42-07-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 43,
-    "filename": "43-08-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 44,
-    "filename": "44-09-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 45,
-    "filename": "45-10-of-cups.jpg",
-    "name": "Of Cups"
-  },
-  {
-    "index": 46,
-    "filename": "46-11-page-of-cups.jpg",
-    "name": "Page Of Cups"
-  },
-  {
-    "index": 47,
-    "filename": "47-12-knight-of-cups.jpg",
-    "name": "Knight Of Cups"
-  },
-  {
-    "index": 48,
-    "filename": "48-13-queen-of-cups.jpg",
-    "name": "Queen Of Cups"
-  },
-  {
-    "index": 49,
-    "filename": "49-14-king-of-cups.jpg",
-    "name": "King Of Cups"
-  },
-  {
-    "index": 50,
-    "filename": "50-01-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 51,
-    "filename": "51-02-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 52,
-    "filename": "52-03-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 53,
-    "filename": "53-04-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 54,
-    "filename": "54-05-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 55,
-    "filename": "55-06-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 56,
-    "filename": "56-07-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 57,
-    "filename": "57-08-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 58,
-    "filename": "58-09-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 59,
-    "filename": "59-10-of-wands.jpg",
-    "name": "Of Wands"
-  },
-  {
-    "index": 60,
-    "filename": "60-11-page-of-wands.jpg",
-    "name": "Page Of Wands"
-  },
-  {
-    "index": 61,
-    "filename": "61-12-knight-of-wands.jpg",
-    "name": "Knight Of Wands"
-  },
-  {
-    "index": 62,
-    "filename": "62-13-queen-of-wands.jpg",
-    "name": "Queen Of Wands"
-  },
-  {
-    "index": 63,
-    "filename": "63-14-king-of-wands.jpg",
-    "name": "King Of Wands"
-  },
-  {
-    "index": 64,
-    "filename": "64-01-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 65,
-    "filename": "65-02-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 66,
-    "filename": "66-03-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 67,
-    "filename": "67-04-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 68,
-    "filename": "68-05-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 69,
-    "filename": "69-06-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 70,
-    "filename": "70-07-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 71,
-    "filename": "71-08-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 72,
-    "filename": "72-09-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 73,
-    "filename": "73-10-of-pentacles.jpg",
-    "name": "Of Pentacles"
-  },
-  {
-    "index": 74,
-    "filename": "74-11-page-of-pentacles.jpg",
-    "name": "Page Of Pentacles"
-  },
-  {
-    "index": 75,
-    "filename": "75-12-knight-of-pentacles.jpg",
-    "name": "Knight Of Pentacles"
-  },
-  {
-    "index": 76,
-    "filename": "76-13-queen-of-pentacles.jpg",
-    "name": "Queen Of Pentacles"
-  },
-  {
-    "index": 77,
-    "filename": "77-14-king-of-pentacles.jpg",
-    "name": "King Of Pentacles"
-  }
-]
+{
+  "menuName": "Rider-Waite Tarot",
+  "description": "Scan of a vintage 1909 Rider-Waite-Smith deck.",
+  "license": "Public Domain",
+  "attribution": "Source: Sacred Texts Tarot archive (1909 vintage deck scan).",
+  "url": "https://sacred-texts.com/tarot/index.htm",
+  "cards": [
+    {
+      "index": 0,
+      "filename": "00-00-the-fool.jpg",
+      "name": "The Fool"
+    },
+    {
+      "index": 1,
+      "filename": "01-01-the-magician.jpg",
+      "name": "The Magician"
+    },
+    {
+      "index": 2,
+      "filename": "02-02-the-high-priestess.jpg",
+      "name": "The High Priestess"
+    },
+    {
+      "index": 3,
+      "filename": "03-03-the-empress.jpg",
+      "name": "The Empress"
+    },
+    {
+      "index": 4,
+      "filename": "04-04-the-emperor.jpg",
+      "name": "The Emperor"
+    },
+    {
+      "index": 5,
+      "filename": "05-05-the-hierophant.jpg",
+      "name": "The Hierophant"
+    },
+    {
+      "index": 6,
+      "filename": "06-06-the-lovers.jpg",
+      "name": "The Lovers"
+    },
+    {
+      "index": 7,
+      "filename": "07-07-the-chariot.jpg",
+      "name": "The Chariot"
+    },
+    {
+      "index": 8,
+      "filename": "08-08-strength.jpg",
+      "name": "Strength"
+    },
+    {
+      "index": 9,
+      "filename": "09-09-the-hermit.jpg",
+      "name": "The Hermit"
+    },
+    {
+      "index": 10,
+      "filename": "10-10-wheel-of-fortune.jpg",
+      "name": "Wheel Of Fortune"
+    },
+    {
+      "index": 11,
+      "filename": "11-11-justice.jpg",
+      "name": "Justice"
+    },
+    {
+      "index": 12,
+      "filename": "12-12-the-hanged-man.jpg",
+      "name": "The Hanged Man"
+    },
+    {
+      "index": 13,
+      "filename": "13-13-death.jpg",
+      "name": "Death"
+    },
+    {
+      "index": 14,
+      "filename": "14-14-temperance.jpg",
+      "name": "Temperance"
+    },
+    {
+      "index": 15,
+      "filename": "15-15-the-devil.jpg",
+      "name": "The Devil"
+    },
+    {
+      "index": 16,
+      "filename": "16-16-the-tower.jpg",
+      "name": "The Tower"
+    },
+    {
+      "index": 17,
+      "filename": "17-17-the-star.jpg",
+      "name": "The Star"
+    },
+    {
+      "index": 18,
+      "filename": "18-18-the-moon.jpg",
+      "name": "The Moon"
+    },
+    {
+      "index": 19,
+      "filename": "19-19-the-sun.jpg",
+      "name": "The Sun"
+    },
+    {
+      "index": 20,
+      "filename": "20-20-judgement.jpg",
+      "name": "Judgement"
+    },
+    {
+      "index": 21,
+      "filename": "21-21-the-world.jpg",
+      "name": "The World"
+    },
+    {
+      "index": 22,
+      "filename": "22-01-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 23,
+      "filename": "23-02-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 24,
+      "filename": "24-03-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 25,
+      "filename": "25-04-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 26,
+      "filename": "26-05-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 27,
+      "filename": "27-06-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 28,
+      "filename": "28-07-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 29,
+      "filename": "29-08-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 30,
+      "filename": "30-09-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 31,
+      "filename": "31-10-of-swords.jpg",
+      "name": "Of Swords"
+    },
+    {
+      "index": 32,
+      "filename": "32-11-page-of-swords.jpg",
+      "name": "Page Of Swords"
+    },
+    {
+      "index": 33,
+      "filename": "33-12-knight-of-swords.jpg",
+      "name": "Knight Of Swords"
+    },
+    {
+      "index": 34,
+      "filename": "34-13-queen-of-swords.jpg",
+      "name": "Queen Of Swords"
+    },
+    {
+      "index": 35,
+      "filename": "35-14-king-of-swords.jpg",
+      "name": "King Of Swords"
+    },
+    {
+      "index": 36,
+      "filename": "36-01-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 37,
+      "filename": "37-02-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 38,
+      "filename": "38-03-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 39,
+      "filename": "39-04-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 40,
+      "filename": "40-05-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 41,
+      "filename": "41-06-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 42,
+      "filename": "42-07-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 43,
+      "filename": "43-08-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 44,
+      "filename": "44-09-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 45,
+      "filename": "45-10-of-cups.jpg",
+      "name": "Of Cups"
+    },
+    {
+      "index": 46,
+      "filename": "46-11-page-of-cups.jpg",
+      "name": "Page Of Cups"
+    },
+    {
+      "index": 47,
+      "filename": "47-12-knight-of-cups.jpg",
+      "name": "Knight Of Cups"
+    },
+    {
+      "index": 48,
+      "filename": "48-13-queen-of-cups.jpg",
+      "name": "Queen Of Cups"
+    },
+    {
+      "index": 49,
+      "filename": "49-14-king-of-cups.jpg",
+      "name": "King Of Cups"
+    },
+    {
+      "index": 50,
+      "filename": "50-01-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 51,
+      "filename": "51-02-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 52,
+      "filename": "52-03-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 53,
+      "filename": "53-04-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 54,
+      "filename": "54-05-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 55,
+      "filename": "55-06-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 56,
+      "filename": "56-07-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 57,
+      "filename": "57-08-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 58,
+      "filename": "58-09-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 59,
+      "filename": "59-10-of-wands.jpg",
+      "name": "Of Wands"
+    },
+    {
+      "index": 60,
+      "filename": "60-11-page-of-wands.jpg",
+      "name": "Page Of Wands"
+    },
+    {
+      "index": 61,
+      "filename": "61-12-knight-of-wands.jpg",
+      "name": "Knight Of Wands"
+    },
+    {
+      "index": 62,
+      "filename": "62-13-queen-of-wands.jpg",
+      "name": "Queen Of Wands"
+    },
+    {
+      "index": 63,
+      "filename": "63-14-king-of-wands.jpg",
+      "name": "King Of Wands"
+    },
+    {
+      "index": 64,
+      "filename": "64-01-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 65,
+      "filename": "65-02-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 66,
+      "filename": "66-03-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 67,
+      "filename": "67-04-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 68,
+      "filename": "68-05-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 69,
+      "filename": "69-06-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 70,
+      "filename": "70-07-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 71,
+      "filename": "71-08-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 72,
+      "filename": "72-09-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 73,
+      "filename": "73-10-of-pentacles.jpg",
+      "name": "Of Pentacles"
+    },
+    {
+      "index": 74,
+      "filename": "74-11-page-of-pentacles.jpg",
+      "name": "Page Of Pentacles"
+    },
+    {
+      "index": 75,
+      "filename": "75-12-knight-of-pentacles.jpg",
+      "name": "Knight Of Pentacles"
+    },
+    {
+      "index": 76,
+      "filename": "76-13-queen-of-pentacles.jpg",
+      "name": "Queen Of Pentacles"
+    },
+    {
+      "index": 77,
+      "filename": "77-14-king-of-pentacles.jpg",
+      "name": "King Of Pentacles"
+    }
+  ]
+}

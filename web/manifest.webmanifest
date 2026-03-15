@@ -1,6 +1,6 @@
 {
-  "name": "Card Reader",
-  "short_name": "CardReader",
+  "name": "Interpretations",
+  "short_name": "Interpretations",
   "description": "Local oracle and card deck reading journal",
   "start_url": "/",
   "scope": "/",

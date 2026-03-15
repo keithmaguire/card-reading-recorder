@@ -3,16 +3,47 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Card Reader</title>
-  <meta name="theme-color" content="#f3f0e6">
+  <title>Interpretations</title>
+  <meta name="theme-color" content="#f4ede0">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/icon-192.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="site-header">
-    <h1>Card Reader</h1>
+  <header class="site-header shell-width">
+    <div class="title-wrap">
+      <p class="eyebrow">My Cards Companion</p>
+      <h1>Interpretations</h1>
+      <p class="subtitle">Draw cards, reflect, and keep your reading history in one calm space.</p>
+    </div>
+    <div class="header-actions">
+      <button id="header-menu-toggle" class="icon-button menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="header-menu">
+        <span class="menu-line"></span>
+        <span class="menu-line"></span>
+        <span class="menu-line"></span>
+      </button>
+      <nav id="header-menu" class="header-menu" aria-label="Primary">
+        <button class="icon-button nav-item" data-header-nav="/" type="button" aria-label="Home">
+          <span class="nav-icon" aria-hidden="true">
+            <img src="/icons/home-svgrepo-com.svg" alt="" />
+          </span>
+          <span class="menu-label">Home</span>
+        </button>
+        <button class="icon-button nav-item" data-header-nav="/history" type="button" aria-label="History">
+          <span class="nav-icon" aria-hidden="true">
+            <img src="/icons/history-list-svgrepo-com.svg" alt="" />
+          </span>
+          <span class="menu-label">History</span>
+        </button>
+        <button class="icon-button nav-item" data-header-nav="/settings" type="button" aria-label="Settings">
+          <span class="nav-icon" aria-hidden="true">
+            <img src="/icons/cogwheel-svgrepo-com.svg" alt="" />
+          </span>
+          <span class="menu-label">Settings</span>
+        </button>
+      </nav>
+    </div>
   </header>
   <main id="app" class="app-shell"></main>
   <script src="/app.js" type="module"></script>
