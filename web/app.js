@@ -106,11 +106,11 @@ async function bootstrap() {
   window.addEventListener("popstate", renderCurrentRoute);
   window.addEventListener("online", () => {
     appState.network = "online";
-    renderCurrentRoute();
+    renderCurrentRoute(true);
   });
   window.addEventListener("offline", () => {
     appState.network = "offline";
-    renderCurrentRoute();
+    renderCurrentRoute(true);
   });
   window.addEventListener("keydown", handleGlobalKeydown);
   bindHeaderNavigation();
@@ -244,16 +244,17 @@ function registerServiceWorker() {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
 
-function renderCurrentRoute() {
+function renderCurrentRoute(preserveScroll = false) {
   const route = parseRoute(window.location.pathname);
   const redirect = guardRoute(route);
   if (redirect) {
     history.replaceState({}, "", redirect);
-    return renderCurrentRoute();
+    return renderCurrentRoute(preserveScroll);
   }
 
   const app = document.getElementById("app");
   if (!app) return;
+  const savedScroll = preserveScroll ? window.scrollY : 0;
   document.body.classList.toggle("zoom-open", appState.draft.zoomedCardIndex !== null);
 
   switch (route.name) {
@@ -280,6 +281,9 @@ function renderCurrentRoute() {
       break;
     default:
       app.innerHTML = "<section class='panel'><h2>Not Found</h2></section>";
+  }
+  if (preserveScroll && savedScroll > 0) {
+    window.scrollTo({ top: savedScroll, behavior: "instant" });
   }
   syncHeaderNavigation();
 }
@@ -489,28 +493,28 @@ function bindDraw() {
       const idx = Number(el.getAttribute("data-reveal"));
       if (appState.draft.revealed[idx]) {
         appState.draft.zoomedCardIndex = idx;
-        renderCurrentRoute();
+        renderCurrentRoute(true);
         return;
       }
       appState.draft.revealed[idx] = true;
-      renderCurrentRoute();
+      renderCurrentRoute(true);
     });
   });
   document.getElementById("reveal-all")?.addEventListener("click", () => {
     appState.draft.drawnCards.forEach((_, idx) => {
       appState.draft.revealed[idx] = true;
     });
-    renderCurrentRoute();
+    renderCurrentRoute(true);
   });
   document.getElementById("to-interpret")?.addEventListener("click", () => {
     appState.draft.zoomedCardIndex = null;
     appState.draft.stage = "interpret";
-    renderCurrentRoute();
+    renderCurrentRoute(true);
   });
   document.getElementById("back-to-reveal")?.addEventListener("click", () => {
     appState.draft.zoomedCardIndex = null;
     appState.draft.stage = "draw";
-    renderCurrentRoute();
+    renderCurrentRoute(true);
   });
   document.getElementById("interpretation")?.addEventListener("input", (e) => {
     appState.draft.interpretationText = e.target.value;
@@ -585,13 +589,13 @@ function shiftZoomedCard(delta) {
 
   const nextPos = (currentPos + delta + indices.length) % indices.length;
   appState.draft.zoomedCardIndex = indices[nextPos];
-  renderCurrentRoute();
+  renderCurrentRoute(true);
 }
 
 function closeCardZoom() {
   if (appState.draft.zoomedCardIndex === null) return;
   appState.draft.zoomedCardIndex = null;
-  renderCurrentRoute();
+  renderCurrentRoute(true);
 }
 
 function bindCardZoomOverlay() {
@@ -605,7 +609,7 @@ function bindCardZoomOverlay() {
     const idx = appState.draft.zoomedCardIndex;
     if (idx === null) return;
     appState.draft.revealed[idx] = true;
-    renderCurrentRoute();
+    renderCurrentRoute(true);
   });
 
   backdrop.addEventListener("click", (event) => {
@@ -770,11 +774,11 @@ function renderHistory() {
 function bindHistory() {
   document.getElementById("history-search")?.addEventListener("input", (e) => {
     appState.historyFilter.search = e.target.value;
-    renderCurrentRoute();
+    renderCurrentRoute(true);
   });
   document.getElementById("history-deck")?.addEventListener("change", (e) => {
     appState.historyFilter.deckId = e.target.value;
-    renderCurrentRoute();
+    renderCurrentRoute(true);
   });
   document.querySelectorAll("[data-reading-id]").forEach((el) => {
     el.addEventListener("click", () => {
@@ -791,7 +795,7 @@ function bindHistory() {
       if (!confirmed) return;
       appState.readings = appState.readings.filter((r) => r.id !== readingId);
       storage.saveReadings(appState.readings);
-      renderCurrentRoute();
+      renderCurrentRoute(true);
     });
   });
 }
@@ -867,7 +871,7 @@ function bindSettings() {
   });
   document.getElementById("clear-cache")?.addEventListener("click", async () => {
     await clearDeckCache();
-    renderCurrentRoute();
+    renderCurrentRoute(true);
   });
   document.getElementById("share-archive")?.addEventListener("click", () => {
     openShareSheet({ kind: "archive" });
@@ -880,7 +884,7 @@ async function cacheDeckAssets(deckId) {
   if (!deck || appState.deckCacheStatus[deckId] === "cached") return;
 
   appState.deckCacheStatus[deckId] = "caching";
-  renderCurrentRoute();
+  renderCurrentRoute(true);
   try {
     const cache = await caches.open(DECK_CACHE_NAME);
     const urls = deck.cards.map((card) => card.imagePath);
