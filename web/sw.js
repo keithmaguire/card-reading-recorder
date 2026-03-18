@@ -41,9 +41,16 @@ self.addEventListener("fetch", (event) => {
       caches.open(DECK_CACHE).then(async (cache) => {
         const cached = await cache.match(req);
         if (cached) return cached;
-        const network = await fetch(req);
-        cache.put(req, network.clone());
-        return network;
+        try {
+          const network = await fetch(req);
+          if (network.ok) {
+            await cache.put(req, network.clone());
+          }
+          return network;
+        } catch (error) {
+          if (cached) return cached;
+          throw error;
+        }
       }),
     );
     return;

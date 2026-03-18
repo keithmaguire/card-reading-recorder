@@ -2,3 +2,11 @@
 # Dolt database files (added by bd init)
 .dolt/
 *.db
+
+# Local runtime and credentials
+.beads/.beads-credential-key
+.beads/dolt-monitor.pid.lock
+
+# Generated build/archive artifacts
+/server
+/card-reader.zip

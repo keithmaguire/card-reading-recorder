@@ -1,29 +1,19 @@
-const APP_ROUTES = {
-  HOME: "/",
-  NEW: "/new",
-  DRAW: "/draw",
-  BROWSE: "/browse",
-  HISTORY: "/history",
-  SETTINGS: "/settings",
-  HELP: "/help/install-offline",
-};
-
-const LEGACY_DECK_DEFS = [
-  {
-    id: "cbd-tarot",
-    label: "Tarot de Marseille (CBD)",
-    manifestPath: "/decks/cbd-tarot/cbd-tarot.json",
-    basePath: "/decks/cbd-tarot",
-    cardback: "/decks/cbd-tarot/cardback.jpg",
-  },
-  {
-    id: "rw-tarot",
-    label: "Rider-Waite Deck",
-    manifestPath: "/decks/rw-tarot/rw-tarot.json",
-    basePath: "/decks/rw-tarot",
-    cardback: "",
-  },
-];
+import {
+  absoluteUrl,
+  APP_ROUTES,
+  buildArchivePayload,
+  buildReadingPayload,
+  canStartDraw,
+  clampCardCount,
+  createReadingFromDraft,
+  escapeHtml,
+  LEGACY_DECK_DEFS,
+  normalizeDeckDefinitions,
+  normalizeStoredReadings,
+  parseRoute,
+  sanitizeFilename,
+  slugify,
+} from "/app-core.js";
 
 const DECK_CACHE_STORE = "card_reader_cached_decks";
 const DECK_CACHE_NAME = "deck-assets-v1";
@@ -101,7 +91,7 @@ async function bootstrap() {
     deckId: defaultDeckId,
     cardCount: clampCardCount(loaded.defaults.cardCount),
   };
-  appState.readings = Array.isArray(loaded.readings) ? loaded.readings : [];
+  appState.readings = normalizeStoredReadings(loaded.readings, deckLabel);
   appState.cachedDeckIds = new Set(Array.isArray(loaded.cachedDecks) ? loaded.cachedDecks : []);
   for (const deck of appState.decks) {
     appState.deckCacheStatus[deck.id] = appState.cachedDeckIds.has(deck.id) ? "cached" : "not-cached";
@@ -124,12 +114,6 @@ async function bootstrap() {
   bindHeaderNavigation();
 
   renderCurrentRoute();
-}
-
-function clampCardCount(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return 3;
-  return Math.max(1, Math.min(7, Math.floor(n)));
 }
 
 async function loadDecks() {
@@ -188,16 +172,7 @@ async function fetchDeckDefinitions() {
     const res = await fetch("/api/decks");
     if (!res.ok) throw new Error("deck discovery failed");
     const raw = await res.json();
-    const defs = Array.isArray(raw) ? raw : [];
-    const normalized = defs
-      .filter((d) => d && d.id && d.manifestPath && d.basePath && d.cardback)
-      .map((d) => ({
-        id: String(d.id),
-        label: String(d.label || d.id),
-        manifestPath: String(d.manifestPath),
-        basePath: String(d.basePath),
-        cardback: String(d.cardback),
-      }));
+    const normalized = normalizeDeckDefinitions(raw);
     if (normalized.length > 0) return normalized;
   } catch (_) {
     // Fall through to legacy definitions.
@@ -218,35 +193,14 @@ function navigate(path) {
   renderCurrentRoute();
 }
 
-function parseRoute(pathname) {
-  if (pathname === APP_ROUTES.HOME) return { name: "home" };
-  if (pathname === APP_ROUTES.NEW) return { name: "new" };
-  if (pathname === APP_ROUTES.DRAW) return { name: "draw" };
-  if (pathname === APP_ROUTES.BROWSE) return { name: "browse" };
-  if (pathname === "/interpret") return { name: "legacy-interpret" };
-  if (pathname === APP_ROUTES.HISTORY) return { name: "history" };
-  if (pathname === APP_ROUTES.SETTINGS) return { name: "settings" };
-  if (pathname === APP_ROUTES.HELP) return { name: "settings" };
-
-  const readingMatch = pathname.match(/^\/reading\/([^/]+)$/);
-  if (readingMatch) return { name: "reading", readingId: readingMatch[1] };
-
-  return { name: "not-found" };
-}
-
 function guardRoute(route) {
-  if (route.name === "draw" && !canStartDraw()) return APP_ROUTES.NEW;
+  if (route.name === "draw" && !canStartDraw(appState.draft)) return APP_ROUTES.NEW;
   if (route.name === "legacy-interpret") return APP_ROUTES.DRAW;
   if (route.name === "reading") {
     const exists = appState.readings.some((r) => r.id === route.readingId);
     if (!exists) return APP_ROUTES.HISTORY;
   }
   return null;
-}
-
-function canStartDraw() {
-  const q = appState.draft.question.trim();
-  return q.length > 0 && appState.draft.cardCount >= 1 && appState.draft.cardCount <= 7;
 }
 
 function registerServiceWorker() {
@@ -305,8 +259,8 @@ function renderCurrentRoute(preserveScroll = false) {
     default:
       app.innerHTML = "<section class='panel'><h2>Not Found</h2></section>";
   }
-  if (preserveScroll && savedScroll > 0) {
-    window.scrollTo({ top: savedScroll, behavior: "instant" });
+  if (preserveScroll) {
+    requestAnimationFrame(() => window.scrollTo({ top: savedScroll, behavior: "instant" }));
   }
   syncHeaderNavigation();
 }
@@ -370,6 +324,14 @@ function syncHeaderNavigation() {
 
 function renderBackButton(href) {
   return `<button class="back-btn" data-back="${escapeHtml(href)}" type="button" aria-label="Go back">&#8592; Back</button>`;
+}
+
+function bindBackButton() {
+  const backButton = document.querySelector(".back-btn");
+  backButton?.addEventListener("click", () => {
+    const target = backButton.getAttribute("data-back");
+    if (target) navigate(target);
+  });
 }
 
 function renderSectionHeader(title, subtitle = "") {
@@ -446,7 +408,6 @@ function renderNew() {
 
       <div class="home-step" id="home-step-question">
         <label class="home-question-label">
-          <span class="home-step-eyebrow">What's your question?</span>
           <textarea id="question" rows="2" placeholder="${escapeHtml(QUESTION_PLACEHOLDER)}">${escapeHtml(appState.draft.question)}</textarea>
         </label>
       </div>
@@ -490,7 +451,7 @@ function bindNew() {
 
   const startDraw = async () => {
     appState.draft.question = (questionInput?.value || "").trim();
-    if (!canStartDraw()) return;
+    if (!canStartDraw(appState.draft)) return;
     await cacheDeckAssets(appState.draft.deckId);
     appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
     appState.draft.revealed = {};
@@ -568,9 +529,7 @@ function bindNew() {
 
   document.getElementById("start-draw")?.addEventListener("click", startDraw);
 
-  document.querySelector(".back-btn")?.addEventListener("click", () => {
-    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
-  });
+  bindBackButton();
 }
 
 function renderBrowse() {
@@ -669,9 +628,7 @@ function bindBrowse() {
     });
   }
 
-  document.querySelector(".back-btn")?.addEventListener("click", () => {
-    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
-  });
+  bindBackButton();
 
   if (browseKeyHandler) document.removeEventListener("keydown", browseKeyHandler);
   browseKeyHandler = (e) => {
@@ -729,7 +686,7 @@ function renderDraw() {
     <section class="panel">
       ${renderBackButton("/new")}
       ${renderSectionHeader(appState.draft.question || "Draw Cards")}
-      <div class="cards" style="--draw-card-count:${Math.max(appState.draft.drawnCards.length, 1)}">${slots}</div>
+      <div class="cards draw-cards" style="--draw-card-count:${Math.max(appState.draft.drawnCards.length, 1)}">${slots}</div>
       <div class="button-row">
         <button id="reveal-all" class="secondary">Reveal All</button>
         ${appState.draft.stage === "draw"
@@ -742,9 +699,9 @@ function renderDraw() {
         <textarea id="interpretation">${escapeHtml(appState.draft.interpretationText)}</textarea>
       </label>
       <div class="button-row">
-        <button id="save-reading" ${appState.network === "offline" ? "disabled" : ""}>Save Reading</button>
+        <button id="save-reading">Save Reading</button>
       </div>
-      ${appState.network === "offline" ? "<p class='muted'>Saving is online-only. Share -> Save to File is still available for existing readings.</p>" : ""}
+      ${appState.network === "offline" ? "<p class='muted'>Saving stays local while offline. Message and email sharing still need internet.</p>" : ""}
       ` : ""}
     </section>
     ${renderCardZoomOverlay()}
@@ -789,27 +746,14 @@ function bindDraw() {
     appState.draft.interpretationText = e.target.value;
   });
   document.getElementById("save-reading")?.addEventListener("click", () => {
-    if (appState.network === "offline") return;
-    const id = `r-${Date.now()}`;
-    const reading = {
-      id,
-      createdAt: new Date().toISOString(),
-      question: appState.draft.question,
-      deckId: appState.draft.deckId,
-      deckLabel: deckLabel(appState.draft.deckId),
-      cardCount: appState.draft.cardCount,
-      cards: appState.draft.drawnCards,
-      interpretation: appState.draft.interpretationText,
-    };
+    const reading = createReadingFromDraft(appState.draft, deckLabel);
     appState.draft.zoomedCardIndex = null;
     appState.readings.unshift(reading);
     storage.saveReadings(appState.readings);
-    navigate(`/reading/${id}`);
+    navigate(`/reading/${reading.id}`);
   });
 
-  document.querySelector(".back-btn")?.addEventListener("click", () => {
-    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
-  });
+  bindBackButton();
 
   bindCardZoomOverlay();
 }
@@ -977,15 +921,21 @@ function renderReading(readingId) {
   if (!reading) return "<section class='panel'><h2>Reading not found</h2></section>";
 
   const n = reading.cards.length;
+  const deck = deckById(reading.deckId);
   const deckName = escapeHtml(reading.deckLabel || deckLabel(reading.deckId));
   const date = new Date(reading.createdAt).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const time = new Date(reading.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const cardSlots = reading.cards.map((card) => `
-    <div class="reading-card-slot">
-      ${card.imagePath
-        ? `<img class="card-image reading-card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" loading="lazy" />`
-        : `<div class="reading-card-placeholder"></div>`}
-      <span class="reading-card-name">${escapeHtml(card.name)}</span>
+    <div class="card-slot revealed">
+      <div class="card-inner">
+        <div class="card-face card-face-back">
+          ${deck?.cardback ? `<img class="card-image" src="${escapeHtml(deck.cardback)}" alt="Card back" loading="lazy" />` : ""}
+        </div>
+        <div class="card-face card-face-front">
+          ${card.imagePath ? `<img class="card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" loading="lazy" />` : ""}
+          <span>${escapeHtml(card.name)}</span>
+        </div>
+      </div>
     </div>
   `).join("");
   const interpretation = (reading.interpretation || "").trim();
@@ -1014,9 +964,7 @@ function bindReading() {
     openShareSheet({ kind: "reading", reading });
   });
 
-  document.querySelector(".back-btn")?.addEventListener("click", () => {
-    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
-  });
+  bindBackButton();
 }
 
 function filteredReadings() {
@@ -1087,9 +1035,7 @@ function renderHistory() {
 }
 
 function bindHistory() {
-  document.querySelector(".back-btn")?.addEventListener("click", () => {
-    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
-  });
+  bindBackButton();
 
   document.getElementById("history-search")?.addEventListener("input", (e) => {
     appState.historyFilter.search = e.target.value;
@@ -1181,9 +1127,7 @@ function renderSettings() {
 }
 
 function bindSettings() {
-  document.querySelector(".back-btn")?.addEventListener("click", () => {
-    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
-  });
+  bindBackButton();
 
   document.getElementById("save-defaults")?.addEventListener("click", () => {
     appState.defaults = {
@@ -1381,8 +1325,8 @@ function openShareSheet(params) {
       }
 
       const payload = isArchive
-        ? buildArchivePayload(getSelectedArchiveIds())
-        : buildReadingPayload(params.reading);
+        ? buildArchivePayload(appState.readings, getSelectedArchiveIds(), { deckLabelResolver: deckLabel })
+        : buildReadingPayload(params.reading, { deckLabelResolver: deckLabel });
       if (!payload) {
         alert(isArchive ? "Select at least one reading to share." : "No readings available to share yet.");
         return;
@@ -1411,108 +1355,6 @@ function openShareSheet(params) {
       }
     });
   });
-}
-
-function buildReadingPayload(reading) {
-  if (!reading) return null;
-  const date = localDate(reading.createdAt);
-  const deckSlug = slugify(reading.deckLabel || deckLabel(reading.deckId));
-  const questionSlug = slugify(reading.question).slice(0, 36) || "untitled";
-  const base = `reading-${date}-${deckSlug}-${questionSlug}`;
-  const cardList = reading.cards.map((card) => `- ${card.position}. ${card.name}`).join("\n");
-  const imageList = reading.cards
-    .map((card) => `- ${card.position}. ${card.name}: ${absoluteUrl(card.imagePath)}`)
-    .join("\n");
-  const textContent = [
-    "Question:",
-    reading.question,
-    "",
-    "Deck:",
-    reading.deckLabel || deckLabel(reading.deckId),
-    "",
-    `Cards (${reading.cards.length}):`,
-    cardList,
-    "",
-    "Interpretation:",
-    reading.interpretation || "",
-    "",
-    "Created:",
-    reading.createdAt,
-  ].join("\n");
-  const messageTextContent = [
-    textContent,
-    "",
-    "Card Image Links:",
-    imageList || "(none)",
-  ].join("\n");
-
-  const jsonObject = {
-    version: "1.0",
-    reading,
-    cardImages: reading.cards.map((card) => ({
-      position: card.position,
-      name: card.name,
-      imageUrl: absoluteUrl(card.imagePath),
-    })),
-  };
-
-  return {
-    shareTitle: `Reading - ${date} - ${reading.deckLabel || deckLabel(reading.deckId)}`,
-    emailSubject: `Reading - ${date} - ${reading.deckLabel || deckLabel(reading.deckId)}`,
-    textFilename: `${base}.txt`,
-    jsonFilename: `${base}.json`,
-    emailFilename: `${base}.eml`,
-    textContent,
-    messageTextContent,
-    jsonContent: JSON.stringify(jsonObject, null, 2),
-    reading,
-  };
-}
-
-function buildArchivePayload(selectedIds = []) {
-  const selectedReadings = appState.readings.filter((reading) => selectedIds.includes(reading.id));
-  if (selectedReadings.length === 0) return null;
-  const stamp = localTimestamp(new Date().toISOString());
-  const textFilename = `reading-archive-${stamp}.txt`;
-  const jsonFilename = `reading-archive-${stamp}.json`;
-  const header = [
-    "Reading Archive",
-    `Total Readings: ${selectedReadings.length}`,
-    `Exported: ${new Date().toISOString()}`,
-    "",
-  ];
-
-  const blocks = selectedReadings.map((reading, index) => {
-    const cards = reading.cards.map((card) => card.name).join(", ");
-    return [
-      "---",
-      `Reading ${index + 1}`,
-      `Date: ${reading.createdAt}`,
-      `Deck: ${reading.deckLabel || deckLabel(reading.deckId)}`,
-      `Question: ${reading.question}`,
-      `Cards: ${cards}`,
-      "Interpretation:",
-      reading.interpretation || "",
-      "",
-    ].join("\n");
-  });
-
-  const jsonObject = {
-    version: "1.0",
-    exportedAt: new Date().toISOString(),
-    totalReadings: selectedReadings.length,
-    readings: selectedReadings,
-  };
-
-  return {
-    shareTitle: `Reading Archive - ${localDate(new Date().toISOString())}`,
-    emailSubject: `Reading Archive - ${localDate(new Date().toISOString())}`,
-    textFilename,
-    jsonFilename,
-    emailFilename: `reading-archive-${stamp}.eml`,
-    textContent: header.concat(blocks).join("\n"),
-    jsonContent: JSON.stringify(jsonObject, null, 2),
-  };
 }
 
 function downloadFile(filename, content, mimeType) {
@@ -1566,15 +1408,6 @@ async function sendAsEmail(payload) {
     alert("Couldn't prepare the email draft. You can Save to File instead.");
     return false;
   }
-}
-
-function sanitizeFilename(filename) {
-  return filename
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 96);
 }
 
 function downloadBlob(filename, blob, mimeType = blob.type) {
@@ -1705,49 +1538,6 @@ function encodeBase64Utf8(value) {
 
 function encodeMimeHeader(value) {
   return `=?UTF-8?B?${encodeBase64Utf8(value).replace(/\r?\n/g, "")}?=`;
-}
-
-function slugify(value) {
-  return String(value)
-    .normalize("NFKD")
-    .replace(/[^\w\s-]/g, "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, "-")
-    .replace(/-+/g, "-");
-}
-
-function absoluteUrl(path) {
-  if (!path) return "";
-  if (/^https?:\/\//i.test(path)) return path;
-  return new URL(path, window.location.origin).toString();
-}
-
-function localDate(isoValue) {
-  const d = new Date(isoValue);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function localTimestamp(isoValue) {
-  const d = new Date(isoValue);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${y}${m}${day}-${hh}${mm}`;
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 bootstrap();

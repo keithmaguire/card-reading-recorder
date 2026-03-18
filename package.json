@@ -1,0 +1,8 @@
+{
+  "name": "card-reader-codex",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

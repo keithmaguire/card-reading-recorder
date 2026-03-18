@@ -1,0 +1,305 @@
+export const APP_ROUTES = {
+  HOME: "/",
+  NEW: "/new",
+  DRAW: "/draw",
+  BROWSE: "/browse",
+  HISTORY: "/history",
+  SETTINGS: "/settings",
+  HELP: "/help/install-offline",
+};
+
+export const LEGACY_DECK_DEFS = [
+  {
+    id: "cbd-tarot",
+    label: "Tarot de Marseille (CBD)",
+    manifestPath: "/decks/cbd-tarot/cbd-tarot.json",
+    basePath: "/decks/cbd-tarot",
+    cardback: "/decks/cbd-tarot/cardback.jpg",
+  },
+  {
+    id: "rw-tarot",
+    label: "Rider-Waite Deck",
+    manifestPath: "/decks/rw-tarot/rw-tarot.json",
+    basePath: "/decks/rw-tarot",
+    cardback: "",
+  },
+];
+
+export function clampCardCount(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 3;
+  return Math.max(1, Math.min(7, Math.floor(n)));
+}
+
+export function parseRoute(pathname) {
+  if (pathname === APP_ROUTES.HOME) return { name: "home" };
+  if (pathname === APP_ROUTES.NEW) return { name: "new" };
+  if (pathname === APP_ROUTES.DRAW) return { name: "draw" };
+  if (pathname === APP_ROUTES.BROWSE) return { name: "browse" };
+  if (pathname === "/interpret") return { name: "legacy-interpret" };
+  if (pathname === APP_ROUTES.HISTORY) return { name: "history" };
+  if (pathname === APP_ROUTES.SETTINGS) return { name: "settings" };
+  if (pathname === APP_ROUTES.HELP) return { name: "settings" };
+
+  const readingMatch = pathname.match(/^\/reading\/([^/]+)$/);
+  if (readingMatch) return { name: "reading", readingId: readingMatch[1] };
+
+  return { name: "not-found" };
+}
+
+export function normalizeDeckDefinitions(rawDefs) {
+  const defs = Array.isArray(rawDefs) ? rawDefs : [];
+  return defs
+    .filter((d) => d && d.id && d.manifestPath && d.basePath)
+    .map((d) => ({
+      id: String(d.id),
+      label: String(d.label || d.id),
+      manifestPath: String(d.manifestPath),
+      basePath: String(d.basePath),
+      cardback: String(d.cardback || ""),
+    }));
+}
+
+function asString(value, fallback = "") {
+  return typeof value === "string" ? value : (value == null ? fallback : String(value));
+}
+
+function normalizeCard(card, index) {
+  if (!card || typeof card !== "object") return null;
+
+  const name = asString(card.name).trim();
+  if (!name) return null;
+
+  const position = Number.isFinite(Number(card.position))
+    ? Math.max(1, Math.floor(Number(card.position)))
+    : index + 1;
+
+  return {
+    id: asString(card.id || `${position}-${name}`),
+    name,
+    filename: asString(card.filename),
+    imagePath: asString(card.imagePath),
+    position,
+  };
+}
+
+function normalizeReading(reading, deckLabelResolver) {
+  if (!reading || typeof reading !== "object") return null;
+
+  const id = asString(reading.id).trim();
+  const deckId = asString(reading.deckId).trim();
+  const createdAt = asString(reading.createdAt).trim();
+  if (!id || !deckId || !createdAt || Number.isNaN(Date.parse(createdAt))) return null;
+
+  const cards = (Array.isArray(reading.cards) ? reading.cards : [])
+    .map((card, index) => normalizeCard(card, index))
+    .filter(Boolean);
+  if (cards.length === 0) return null;
+
+  const question = asString(reading.question).trim();
+  const cardCount = clampCardCount(reading.cardCount || cards.length);
+
+  return {
+    id,
+    createdAt,
+    question,
+    deckId,
+    deckLabel: asString(reading.deckLabel || deckLabelResolver(deckId)).trim(),
+    cardCount,
+    cards,
+    interpretation: asString(reading.interpretation),
+  };
+}
+
+export function normalizeStoredReadings(rawReadings, deckLabelResolver = (deckId) => deckId) {
+  if (!Array.isArray(rawReadings)) return [];
+
+  return rawReadings
+    .map((reading) => normalizeReading(reading, deckLabelResolver))
+    .filter(Boolean)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+export function canStartDraw(draft) {
+  const question = asString(draft?.question).trim();
+  const count = clampCardCount(draft?.cardCount);
+  return question.length > 0 && count >= 1 && count <= 7;
+}
+
+export function createReadingFromDraft(draft, deckLabelResolver, nowIso = new Date().toISOString()) {
+  return {
+    id: `r-${Date.now()}`,
+    createdAt: nowIso,
+    question: asString(draft?.question).trim(),
+    deckId: asString(draft?.deckId).trim(),
+    deckLabel: asString(deckLabelResolver(asString(draft?.deckId).trim())).trim(),
+    cardCount: clampCardCount(draft?.cardCount),
+    cards: (Array.isArray(draft?.drawnCards) ? draft.drawnCards : []).map((card, index) => ({
+      id: asString(card?.id || `card-${index + 1}`),
+      name: asString(card?.name || `Card ${index + 1}`),
+      filename: asString(card?.filename),
+      imagePath: asString(card?.imagePath),
+      position: Number.isFinite(Number(card?.position)) ? Number(card.position) : index + 1,
+    })),
+    interpretation: asString(draft?.interpretationText),
+  };
+}
+
+export function buildReadingPayload(reading, options = {}) {
+  if (!reading) return null;
+
+  const origin = options.origin || defaultOrigin();
+  const deckLabelResolver = options.deckLabelResolver || ((deckId) => deckId);
+  const date = localDate(reading.createdAt);
+  const resolvedDeckLabel = reading.deckLabel || deckLabelResolver(reading.deckId);
+  const deckSlug = slugify(resolvedDeckLabel);
+  const questionSlug = slugify(reading.question).slice(0, 36) || "untitled";
+  const base = `reading-${date}-${deckSlug}-${questionSlug}`;
+  const cardList = reading.cards.map((card) => `- ${card.position}. ${card.name}`).join("\n");
+  const imageList = reading.cards
+    .map((card) => `- ${card.position}. ${card.name}: ${absoluteUrl(card.imagePath, origin)}`)
+    .join("\n");
+  const textContent = [
+    "Question:",
+    reading.question,
+    "",
+    "Deck:",
+    resolvedDeckLabel,
+    "",
+    `Cards (${reading.cards.length}):`,
+    cardList,
+    "",
+    "Interpretation:",
+    reading.interpretation || "",
+    "",
+    "Created:",
+    reading.createdAt,
+  ].join("\n");
+
+  return {
+    shareTitle: `Reading - ${date} - ${resolvedDeckLabel}`,
+    emailSubject: `Reading - ${date} - ${resolvedDeckLabel}`,
+    textFilename: `${base}.txt`,
+    jsonFilename: `${base}.json`,
+    emailFilename: `${base}.eml`,
+    textContent,
+    messageTextContent: [
+      textContent,
+      "",
+      "Card Image Links:",
+      imageList || "(none)",
+    ].join("\n"),
+    jsonContent: JSON.stringify({
+      version: "1.0",
+      reading,
+      cardImages: reading.cards.map((card) => ({
+        position: card.position,
+        name: card.name,
+        imageUrl: absoluteUrl(card.imagePath, origin),
+      })),
+    }, null, 2),
+    reading,
+  };
+}
+
+export function buildArchivePayload(readings, selectedIds = [], options = {}) {
+  const deckLabelResolver = options.deckLabelResolver || ((deckId) => deckId);
+  const nowIso = options.nowIso || new Date().toISOString();
+  const selectedReadings = (Array.isArray(readings) ? readings : [])
+    .filter((reading) => selectedIds.includes(reading.id));
+  if (selectedReadings.length === 0) return null;
+
+  const stamp = localTimestamp(nowIso);
+  const header = [
+    "Reading Archive",
+    `Total Readings: ${selectedReadings.length}`,
+    `Exported: ${nowIso}`,
+    "",
+  ];
+  const blocks = selectedReadings.map((reading, index) => {
+    const deckLabel = reading.deckLabel || deckLabelResolver(reading.deckId);
+    const cards = reading.cards.map((card) => card.name).join(", ");
+    return [
+      "---",
+      `Reading ${index + 1}`,
+      `Date: ${reading.createdAt}`,
+      `Deck: ${deckLabel}`,
+      `Question: ${reading.question}`,
+      `Cards: ${cards}`,
+      "Interpretation:",
+      reading.interpretation || "",
+      "",
+    ].join("\n");
+  });
+
+  return {
+    shareTitle: `Reading Archive - ${localDate(nowIso)}`,
+    emailSubject: `Reading Archive - ${localDate(nowIso)}`,
+    textFilename: `reading-archive-${stamp}.txt`,
+    jsonFilename: `reading-archive-${stamp}.json`,
+    emailFilename: `reading-archive-${stamp}.eml`,
+    textContent: header.concat(blocks).join("\n"),
+    jsonContent: JSON.stringify({
+      version: "1.0",
+      exportedAt: nowIso,
+      totalReadings: selectedReadings.length,
+      readings: selectedReadings,
+    }, null, 2),
+  };
+}
+
+export function sanitizeFilename(filename) {
+  return asString(filename)
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 96);
+}
+
+export function slugify(value) {
+  return asString(value)
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-")
+    .replace(/-+/g, "-");
+}
+
+export function absoluteUrl(path, origin = defaultOrigin()) {
+  if (!path) return "";
+  if (/^https?:\/\//i.test(path)) return path;
+  return new URL(path, origin).toString();
+}
+
+function defaultOrigin() {
+  return globalThis.location?.origin || "http://localhost";
+}
+
+export function localDate(isoValue) {
+  const d = new Date(isoValue);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function localTimestamp(isoValue) {
+  const d = new Date(isoValue);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${y}${m}${day}-${hh}${mm}`;
+}
+
+export function escapeHtml(value) {
+  return asString(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
