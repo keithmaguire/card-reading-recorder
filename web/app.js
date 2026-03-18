@@ -472,13 +472,18 @@ function bindHome() {
 
   questionInput?.addEventListener("input", (e) => {
     appState.draft.question = e.target.value;
-    updateSteps();
   });
 
   questionInput?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    startDraw();
+    appState.draft.question = (questionInput.value || "").trim();
+    const deckStepHidden = document.getElementById("home-step-deck")?.classList.contains("step-hidden");
+    if (deckStepHidden && appState.draft.question.length > 0) {
+      updateSteps();
+    } else {
+      startDraw();
+    }
   });
 
   document.querySelectorAll(".deck-tile").forEach((el) => {
@@ -1031,64 +1036,124 @@ async function clearDeckCache() {
   }
 }
 
+function renderReadingPreview(reading) {
+  const date = new Date(reading.createdAt).toLocaleString();
+  const deckName = escapeHtml(reading.deckLabel || deckLabel(reading.deckId));
+  const cardPills = reading.cards
+    .map((c) => `<span class="share-preview-card-pill">${escapeHtml(c.name)}</span>`)
+    .join("");
+  const interpretation = (reading.interpretation || "").trim();
+
+  return `
+    <div class="share-preview">
+      <div class="share-preview-field">
+        <span class="share-preview-label">Question</span>
+        <p class="share-preview-value">${escapeHtml(reading.question)}</p>
+      </div>
+      <div class="share-preview-field">
+        <span class="share-preview-label">Deck · ${reading.cards.length} card${reading.cards.length !== 1 ? "s" : ""}</span>
+        <p class="share-preview-value">${deckName}</p>
+      </div>
+      <div class="share-preview-field">
+        <span class="share-preview-label">Cards drawn</span>
+        <div class="share-preview-cards">${cardPills}</div>
+      </div>
+      ${interpretation ? `
+      <div class="share-preview-field">
+        <span class="share-preview-label">Interpretation</span>
+        <p class="share-preview-value">${escapeHtml(interpretation)}</p>
+      </div>` : ""}
+      <div class="share-preview-field">
+        <span class="share-preview-label">Date</span>
+        <p class="share-preview-value">${escapeHtml(date)}</p>
+      </div>
+    </div>
+  `;
+}
+
 function openShareSheet(params) {
   const { kind } = params;
   const isArchive = kind === "archive";
-  const title = isArchive ? "Share Archive" : "Share Reading";
-  const subtitle = isArchive
-    ? "Choose one or more readings, then select how to share"
-    : "Choose how to share this reading";
-  const archiveOptions = isArchive
-    ? appState.readings.map((reading) => `
+  const disabled = appState.network === "offline";
+
+  let body;
+
+  if (!isArchive) {
+    const reading = params.reading;
+    const disabledAttr = disabled ? "disabled" : "";
+    const onlinePill = disabled ? "<span class='pill offline'>Online required</span>" : "";
+    body = `
+      <div class="share-backdrop" id="share-backdrop">
+        <section class="share-modal">
+          <div class="share-modal-header">
+            <h3>Share Reading</h3>
+            <button class="share-close-btn" data-share="close" type="button" aria-label="Close">&#215;</button>
+          </div>
+          ${renderReadingPreview(reading)}
+          <hr class="separator" style="margin:0">
+          <div>
+            <p class="share-how-label">Share as</p>
+            <div class="share-actions">
+              <button data-share="save-text">Save as Text</button>
+              <button class="secondary" data-share="save-json">Save as JSON</button>
+              <button data-share="message" ${disabledAttr}>Send as Message ${onlinePill}</button>
+              <button data-share="email" ${disabledAttr}>Send as Email ${onlinePill}</button>
+            </div>
+            ${disabled ? "<p class='muted' style='margin-top:0.5rem;font-size:0.87rem'>Save to File works offline. Message and email sharing need internet.</p>" : ""}
+          </div>
+        </section>
+      </div>
+    `;
+  } else {
+    const archiveOptions = appState.readings.map((reading) => `
         <label class="archive-option">
           <input type="checkbox" data-archive-reading-id="${reading.id}" checked />
           <span>${escapeHtml(new Date(reading.createdAt).toLocaleDateString())} • ${escapeHtml(reading.question || "(untitled)")}</span>
         </label>
-      `).join("")
-    : "";
+      `).join("");
 
-  const disabled = appState.network === "offline";
-  const body = `
-    <div class="share-backdrop" id="share-backdrop">
-      <section class="share-modal">
-        <h3>${title}</h3>
-        <p class="muted">${subtitle}</p>
-        ${disabled ? "<p class='muted'>You're offline. Save to File is available; message and email sharing need internet.</p>" : ""}
-        ${isArchive ? `
-        <div class="share-option archive-picker">
-          <h4>Readings to include</h4>
-          <div class="button-row">
-            <button type="button" class="secondary" data-archive-select="all">Select All</button>
-            <button type="button" class="secondary" data-archive-select="none">Select None</button>
+    const disabledAttr = disabled ? "disabled" : "";
+    body = `
+      <div class="share-backdrop" id="share-backdrop">
+        <section class="share-modal">
+          <div class="share-modal-header">
+            <h3>Share Archive</h3>
+            <button class="share-close-btn" data-share="close" type="button" aria-label="Close">&#215;</button>
           </div>
-          <div class="archive-options" id="archive-options">
-            ${archiveOptions || "<p class='muted'>No readings available.</p>"}
+          <p class="muted" style="margin:0">Choose one or more readings, then select how to share.</p>
+          ${disabled ? "<p class='muted' style='margin:0;font-size:0.87rem'>Save to File works offline. Message and email sharing need internet.</p>" : ""}
+          <div class="share-option archive-picker">
+            <h4>Readings to include</h4>
+            <div class="button-row">
+              <button type="button" class="secondary" data-archive-select="all">Select All</button>
+              <button type="button" class="secondary" data-archive-select="none">Select None</button>
+            </div>
+            <div class="archive-options" id="archive-options">
+              ${archiveOptions || "<p class='muted'>No readings available.</p>"}
+            </div>
           </div>
-        </div>` : ""}
-        <div class="share-option">
-          <h4>Save to File</h4>
-          <p class="muted">${isArchive ? "Download selected readings as JSON or Text" : "Download as Text or JSON. JSON includes card image links."}</p>
-          <div class="button-row">
-            <button data-share="save-text">Save as Text</button>
-            <button class="secondary" data-share="save-json">Save as JSON</button>
+          <div class="share-option">
+            <h4>Save to File</h4>
+            <p class="muted">Download selected readings as JSON or Text</p>
+            <div class="button-row">
+              <button data-share="save-text">Save as Text</button>
+              <button class="secondary" data-share="save-json">Save as JSON</button>
+            </div>
           </div>
-        </div>
-        <div class="share-option">
-          <h4>Send as Message ${disabled ? "<span class='pill'>Online required</span>" : ""}</h4>
-          <p class="muted">Send using your device's share options</p>
-          <button data-share="message" ${disabled ? "disabled" : ""}>Send as Message</button>
-        </div>
-        <div class="share-option">
-          <h4>Send as Email ${disabled ? "<span class='pill'>Online required</span>" : ""}</h4>
-          <p class="muted">Create an HTML email draft with inline card images</p>
-          <button data-share="email" ${disabled ? "disabled" : ""}>Send as Email</button>
-        </div>
-        <div class="button-row">
-          <button class="secondary" data-share="close">Close</button>
-        </div>
-      </section>
-    </div>
-  `;
+          <div class="share-option">
+            <h4>Send as Message ${disabled ? "<span class='pill offline'>Online required</span>" : ""}</h4>
+            <p class="muted">Send using your device's share options</p>
+            <button data-share="message" ${disabledAttr}>Send as Message</button>
+          </div>
+          <div class="share-option">
+            <h4>Send as Email ${disabled ? "<span class='pill offline'>Online required</span>" : ""}</h4>
+            <p class="muted">Create an HTML email draft with inline card images</p>
+            <button data-share="email" ${disabledAttr}>Send as Email</button>
+          </div>
+        </section>
+      </div>
+    `;
+  }
 
   document.body.insertAdjacentHTML("beforeend", body);
   const backdrop = document.getElementById("share-backdrop");
