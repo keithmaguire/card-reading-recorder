@@ -370,9 +370,11 @@ function renderHome() {
 
   const deckTiles = appState.decks.map((deck) => {
     const isSelected = deck.id === appState.draft.deckId;
+    const previewImg = deck.cards[0]?.imagePath || deck.cardback || "";
+    const previewAlt = deck.cards[0]?.name ? escapeHtml(deck.cards[0].name) : "";
     return `
       <button class="deck-tile${isSelected ? " selected" : ""}" data-deck-id="${escapeHtml(deck.id)}" type="button" aria-pressed="${isSelected}">
-        ${deck.cardback ? `<img class="deck-tile-thumb" src="${escapeHtml(deck.cardback)}" alt="" loading="lazy" />` : ""}
+        ${previewImg ? `<img class="deck-tile-thumb" src="${escapeHtml(previewImg)}" alt="${previewAlt}" loading="lazy" />` : ""}
         <span class="deck-tile-name">${escapeHtml(deck.label)}</span>
       </button>
     `;
@@ -1039,34 +1041,21 @@ async function clearDeckCache() {
 function renderReadingPreview(reading) {
   const date = new Date(reading.createdAt).toLocaleString();
   const deckName = escapeHtml(reading.deckLabel || deckLabel(reading.deckId));
-  const cardPills = reading.cards
-    .map((c) => `<span class="share-preview-card-pill">${escapeHtml(c.name)}</span>`)
-    .join("");
+  const n = reading.cards.length;
+  const cardCount = `${n} card${n !== 1 ? "s" : ""}`;
   const interpretation = (reading.interpretation || "").trim();
+  const cardThumbs = reading.cards
+    .map((c) => c.imagePath
+      ? `<img class="share-preview-thumb" src="${escapeHtml(c.imagePath)}" alt="${escapeHtml(c.name)}" title="${escapeHtml(c.name)}" loading="lazy" />`
+      : `<span class="share-preview-thumb-label">${escapeHtml(c.name)}</span>`)
+    .join("");
 
   return `
     <div class="share-preview">
-      <div class="share-preview-field">
-        <span class="share-preview-label">Question</span>
-        <p class="share-preview-value">${escapeHtml(reading.question)}</p>
-      </div>
-      <div class="share-preview-field">
-        <span class="share-preview-label">Deck · ${reading.cards.length} card${reading.cards.length !== 1 ? "s" : ""}</span>
-        <p class="share-preview-value">${deckName}</p>
-      </div>
-      <div class="share-preview-field">
-        <span class="share-preview-label">Cards drawn</span>
-        <div class="share-preview-cards">${cardPills}</div>
-      </div>
-      ${interpretation ? `
-      <div class="share-preview-field">
-        <span class="share-preview-label">Interpretation</span>
-        <p class="share-preview-value">${escapeHtml(interpretation)}</p>
-      </div>` : ""}
-      <div class="share-preview-field">
-        <span class="share-preview-label">Date</span>
-        <p class="share-preview-value">${escapeHtml(date)}</p>
-      </div>
+      <p class="share-preview-meta">Reading for ${escapeHtml(date)}, ${deckName}, ${cardCount}.</p>
+      <h4 class="share-preview-question">${escapeHtml(reading.question)}</h4>
+      <div class="share-preview-thumbs">${cardThumbs}</div>
+      ${interpretation ? `<p class="share-preview-interpretation">${escapeHtml(interpretation)}</p>` : ""}
     </div>
   `;
 }
