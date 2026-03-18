@@ -4,18 +4,35 @@ export function renderDeckTile(deck, options = {}) {
   const {
     selected = false,
     dataAttribute = "data-deck-id",
+    detail = "compact",
+    metaItems = [],
+    interactive = true,
   } = options;
 
   const previewImg = deck.cards[0]?.imagePath || deck.cardback || "";
   const previewAlt = deck.cards[0]?.name ? escapeHtml(deck.cards[0].name) : "";
+  const isDetailed = detail === "full";
+  const description = deck.description ? `<span class="deck-tile-description">${escapeHtml(deck.description)}</span>` : "";
+  const meta = metaItems.filter(Boolean)
+    .map((item) => `<span class="deck-tile-badge">${escapeHtml(item)}</span>`)
+    .join("");
+
+  const tag = interactive ? "button" : "div";
+  const interactionAttrs = interactive
+    ? `${dataAttribute}="${escapeHtml(deck.id)}" type="button" aria-pressed="${selected}"`
+    : "";
 
   return `
-    <button class="deck-tile${selected ? " selected" : ""}" ${dataAttribute}="${escapeHtml(deck.id)}" type="button" aria-pressed="${selected}">
+    <${tag} class="deck-tile deck-tile--${isDetailed ? "full" : "compact"}${selected ? " selected" : ""}" ${interactionAttrs}>
       <span class="deck-tile-frame">
         ${previewImg ? `<img class="deck-tile-thumb" src="${escapeHtml(previewImg)}" alt="${previewAlt}" loading="lazy" />` : "<span class='deck-tile-placeholder'>No preview</span>"}
       </span>
-      <span class="deck-tile-name">${escapeHtml(deck.label)}</span>
-    </button>
+      <span class="deck-tile-copy">
+        <span class="deck-tile-name">${escapeHtml(deck.label)}</span>
+        ${isDetailed ? description : ""}
+        ${isDetailed && meta ? `<span class="deck-tile-meta">${meta}</span>` : ""}
+      </span>
+    </${tag}>
   `.trim();
 }
 
@@ -58,9 +75,9 @@ export function renderCardSlot(params) {
     ? ` type="button" class="card-slot${isRevealed ? " revealed" : ""}" ${interactiveAttribute}`.trim()
     : ` class="card-slot${isRevealed ? " revealed" : ""}"`;
 
-  const faceDownTitle = card.position ? `Card ${escapeHtml(card.position)}` : "Face Down";
+  const faceDownTitle = "Face Down";
   const faceDownSubtitle = "Tap to reveal";
-  const revealedTitle = card.position ? `Card ${escapeHtml(card.position)}` : "";
+  const revealedTitle = "";
   const revealedSubtitle = escapeHtml(card.name || "Untitled card");
 
   return `

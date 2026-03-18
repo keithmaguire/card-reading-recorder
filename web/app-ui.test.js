@@ -15,8 +15,26 @@ test("renderDeckTile renders shared deck markup with selection state", () => {
   });
 
   assert.match(html, /data-browse-deck="deck-a"/);
-  assert.match(html, /deck-tile selected/);
+  assert.match(html, /deck-tile--compact selected/);
   assert.match(html, /Deck A/);
+});
+
+test("renderDeckTile renders detailed deck metadata when requested", () => {
+  const html = renderDeckTile({
+    id: "deck-a",
+    label: "Deck A",
+    description: "Painterly and warm",
+    cardback: "/back.jpg",
+    cards: [{ imagePath: "/first.jpg", name: "First" }],
+  }, {
+    detail: "full",
+    metaItems: ["78 cards", "Cached"],
+  });
+
+  assert.match(html, /deck-tile--full/);
+  assert.match(html, /Painterly and warm/);
+  assert.match(html, /78 cards/);
+  assert.match(html, /Cached/);
 });
 
 test("renderCardSlot uses button markup for interactive cards", () => {
@@ -44,6 +62,6 @@ test("renderCardGrid renders face-up cards consistently for reading views", () =
 
   assert.match(html, /class="cards reading-detail-cards"/);
   assert.equal((html.match(/class="card-slot revealed"/g) || []).length, 2);
-  assert.match(html, /Card 1/);
   assert.match(html, /The Sun/);
+  assert.doesNotMatch(html, /Card 1 of/);
 });

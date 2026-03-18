@@ -65,9 +65,13 @@ const appState = {
     cardCount: 3,
     drawnCards: [],
     revealed: {},
-    zoomedCardIndex: null,
     stage: "draw",
     interpretationText: "",
+  },
+  viewer: {
+    kind: null,
+    readingId: "",
+    index: null,
   },
   readings: [],
   historyFilter: {
@@ -78,7 +82,6 @@ const appState = {
     deckId: "",
     cardIndex: 0,
     stage: "select",
-    focusedCardIndex: null,
   },
   cachedDeckIds: new Set(),
   deckCacheStatus: {},
@@ -225,7 +228,10 @@ function renderCurrentRoute(preserveScroll = false) {
   const app = document.getElementById("app");
   if (!app) return;
   const savedScroll = preserveScroll ? window.scrollY : 0;
-  document.body.classList.toggle("zoom-open", appState.draft.zoomedCardIndex !== null);
+  document.body.classList.toggle(
+    "zoom-open",
+    appState.viewer.kind !== null,
+  );
 
   switch (route.name) {
     case "home":
@@ -369,6 +375,52 @@ function renderMetaLine(items) {
   return `<div class="meta-row">${safeItems.join("")}</div>`;
 }
 
+function titleCaseStatus(status) {
+  return String(status || "")
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function renderSettingsDeckCard(deck) {
+  const status = appState.deckCacheStatus[deck.id] || "not-cached";
+  const metadata = [
+    `${deck.cards.length} cards`,
+    titleCaseStatus(status),
+    deck.license || "",
+  ].filter(Boolean);
+
+  return `
+    <article class="deck-library-card">
+      <div class="deck-library-card-media">
+        ${renderDeckTile(deck, {
+          detail: "full",
+          metaItems: metadata,
+          interactive: false,
+        })}
+      </div>
+      <div class="deck-library-card-body">
+        <div class="deck-library-links">
+          ${deck.attribution ? `<p class="deck-library-attribution">${escapeHtml(deck.attribution)}</p>` : ""}
+          ${deck.url ? `<a class="deck-library-link" href="${escapeHtml(deck.url)}" target="_blank" rel="noopener noreferrer">Source</a>` : ""}
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderSettingsChecklist(title, items) {
+  return `
+    <section class="share-option settings-section">
+      <h4>${escapeHtml(title)}</h4>
+      <ul class="content-list">
+        ${items.map((item) => `<li>${item}</li>`).join("")}
+      </ul>
+    </section>
+  `;
+}
+
 function renderHome() {
   const hasReadings = appState.readings.length > 0;
   return `
@@ -479,7 +531,7 @@ function bindNew() {
     await cacheDeckAssets(appState.draft.deckId);
     appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
     appState.draft.revealed = {};
-    appState.draft.zoomedCardIndex = null;
+    closeSharedViewer(false);
     appState.draft.stage = "draw";
     appState.draft.interpretationText = "";
     drawEntranceDone = false;
@@ -566,27 +618,28 @@ function renderBrowse() {
     const deckTiles = appState.decks.map((deck) => renderDeckTile(deck, {
       selected: deck.id === appState.browse.deckId,
       dataAttribute: "data-browse-deck",
+      detail: "full",
+      metaItems: [`${deck.cards.length} cards`],
     })).join("");
 
     return renderPagePanel({
       backHref: browseBackHref,
       title: "Browse Cards",
+      subtitle: "Choose a deck first, then open any card and move through the pack.",
       body: `
-        <p class="home-step-eyebrow" style="margin-bottom:0.6rem">Choose a deck</p>
-        <div class="deck-tiles deck-tiles--browse" role="group" aria-label="Deck selection">${deckTiles}</div>
+        <div class="browse-select-intro">
+          <p class="home-step-eyebrow">Choose a deck</p>
+          ${renderMetaLine([`${appState.decks.length} decks available`])}
+        </div>
+        <div class="deck-tiles deck-tiles--browse deck-tiles--catalog" role="group" aria-label="Deck selection">${deckTiles}</div>
       `,
     });
   }
 
-  const deckTiles = appState.decks.map((deck) => renderDeckTile(deck, {
-    selected: deck.id === appState.browse.deckId,
-    dataAttribute: "data-browse-deck",
-  })).join("");
-
   const deck = deckById(appState.browse.deckId);
   const cards = deck?.cards || [];
   const total = cards.length;
-  const idx = Math.max(0, Math.min(appState.browse.focusedCardIndex ?? appState.browse.cardIndex, total - 1));
+  const idx = Math.max(0, Math.min((appState.viewer.kind === "browse" ? appState.viewer.index : appState.browse.cardIndex) ?? 0, total - 1));
   const card = cards[idx];
 
   return renderPagePanel({
@@ -610,35 +663,13 @@ function renderBrowse() {
           emptyLabel: "No cards in this deck",
         })}
       </div>
-      ${appState.browse.focusedCardIndex !== null && card ? renderBrowseFocusOverlay(deck, card, idx, total) : ""}
     `,
-  });
+  }) + (appState.viewer.kind === "browse" && card ? renderSharedViewerOverlay() : "");
 }
-
-function renderBrowseFocusOverlay(deck, card, idx, total) {
-  return renderCardViewerOverlay({
-    card,
-    deckCardback: deck.cardback,
-    isRevealed: true,
-    countLabel: `${idx + 1} of ${total}`,
-    captionPrefix: deck.label,
-  });
-}
-
-let browseKeyHandler = null;
 
 function bindBrowse() {
   const deck = deckById(appState.browse.deckId);
   const total = deck?.cards?.length || 0;
-
-  const go = (delta) => {
-    const current = appState.browse.focusedCardIndex ?? appState.browse.cardIndex;
-    const next = Math.max(0, Math.min(current + delta, total - 1));
-    if (next === current) return;
-    appState.browse.cardIndex = next;
-    appState.browse.focusedCardIndex = next;
-    renderCurrentRoute(true);
-  };
 
   document.querySelectorAll("[data-browse-deck]").forEach((el) => {
     el.addEventListener("click", () => {
@@ -646,7 +677,7 @@ function bindBrowse() {
       if (!deckId) return;
       appState.browse.deckId = deckId;
       appState.browse.cardIndex = 0;
-      appState.browse.focusedCardIndex = null;
+      closeSharedViewer(false);
       appState.browse.stage = "spread";
       renderCurrentRoute(true);
     });
@@ -654,7 +685,7 @@ function bindBrowse() {
 
   document.getElementById("browse-change-deck")?.addEventListener("click", () => {
     appState.browse.stage = "select";
-    appState.browse.focusedCardIndex = null;
+    closeSharedViewer(false);
     renderCurrentRoute(true);
   });
 
@@ -663,46 +694,23 @@ function bindBrowse() {
       const idx = Number(el.getAttribute("data-browse-card"));
       if (!Number.isFinite(idx)) return;
       appState.browse.cardIndex = idx;
-      appState.browse.focusedCardIndex = idx;
+      openSharedViewer("browse", idx);
       renderCurrentRoute(true);
     });
   });
-
-  if (appState.browse.focusedCardIndex !== null) {
-    bindCardViewerOverlay({
-      onClose: () => {
-        appState.browse.focusedCardIndex = null;
-        renderCurrentRoute(true);
-      },
-      onShift: go,
-    });
-  }
 
   if (appState.browse.stage === "spread") {
     document.querySelector(".back-btn")?.addEventListener("click", (event) => {
       event.preventDefault();
       appState.browse.stage = "select";
-      appState.browse.focusedCardIndex = null;
+      closeSharedViewer(false);
       renderCurrentRoute(true);
     });
   } else {
     bindBackButton();
   }
 
-  if (browseKeyHandler) document.removeEventListener("keydown", browseKeyHandler);
-  browseKeyHandler = (e) => {
-    if (parseRoute(window.location.pathname).name !== "browse") return;
-    if (e.key === "Escape" && appState.browse.focusedCardIndex !== null) {
-      e.preventDefault();
-      appState.browse.focusedCardIndex = null;
-      renderCurrentRoute(true);
-      return;
-    }
-    if (appState.browse.focusedCardIndex === null) return;
-    if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); go(-1); }
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); go(1); }
-  };
-  document.addEventListener("keydown", browseKeyHandler);
+  bindSharedViewerOverlay();
 }
 
 function drawCards(deckId, count) {
@@ -727,8 +735,9 @@ function drawCards(deckId, count) {
 
 function renderDraw() {
   const deck = deckById(appState.draft.deckId);
-  if (appState.draft.zoomedCardIndex !== null && !appState.draft.revealed[appState.draft.zoomedCardIndex]) {
-    appState.draft.zoomedCardIndex = null;
+  if (appState.viewer.kind === "draw"
+    && (appState.viewer.index === null || !appState.draft.revealed[appState.viewer.index])) {
+    closeSharedViewer(false);
   }
 
   return `${renderPagePanel({
@@ -762,7 +771,7 @@ function renderDraw() {
       ` : ""}
     `,
   })}
-    ${renderCardZoomOverlay()}`;
+    ${renderSharedViewerOverlay()}`;
 }
 
 function bindDraw() {
@@ -773,7 +782,7 @@ function bindDraw() {
     el.addEventListener("click", () => {
       const idx = Number(el.getAttribute("data-reveal"));
       if (appState.draft.revealed[idx]) {
-        appState.draft.zoomedCardIndex = idx;
+        openSharedViewer("draw", idx);
         renderCurrentRoute(true);
         return;
       }
@@ -790,12 +799,12 @@ function bindDraw() {
     });
   });
   document.getElementById("to-interpret")?.addEventListener("click", () => {
-    appState.draft.zoomedCardIndex = null;
+    closeSharedViewer(false);
     appState.draft.stage = "interpret";
     renderCurrentRoute(true);
   });
   document.getElementById("back-to-reveal")?.addEventListener("click", () => {
-    appState.draft.zoomedCardIndex = null;
+    closeSharedViewer(false);
     appState.draft.stage = "draw";
     renderCurrentRoute(true);
   });
@@ -804,7 +813,7 @@ function bindDraw() {
   });
   document.getElementById("save-reading")?.addEventListener("click", () => {
     const reading = createReadingFromDraft(appState.draft, deckLabel);
-    appState.draft.zoomedCardIndex = null;
+    closeSharedViewer(false);
     appState.readings.unshift(reading);
     storage.saveReadings(appState.readings);
     navigate(`/reading/${reading.id}`);
@@ -812,27 +821,7 @@ function bindDraw() {
 
   bindBackButton();
 
-  bindCardZoomOverlay();
-}
-
-function renderCardZoomOverlay() {
-  const idx = appState.draft.zoomedCardIndex;
-  if (idx === null || idx < 0 || idx >= appState.draft.drawnCards.length) return "";
-
-  const deck = deckById(appState.draft.deckId);
-  const card = appState.draft.drawnCards[idx];
-  const isRevealed = Boolean(appState.draft.revealed[idx]);
-  const total = appState.draft.drawnCards.length;
-  const countLabel = `${idx + 1} of ${total}`;
-  const faceDownLabel = "Face down - click to turn over";
-
-  return renderCardViewerOverlay({
-    card,
-    deckCardback: deck.cardback,
-    isRevealed,
-    countLabel,
-    faceDownLabel,
-  });
+  bindSharedViewerOverlay();
 }
 
 function renderCardViewerOverlay({
@@ -864,28 +853,95 @@ function renderCardViewerOverlay({
   `;
 }
 
-function getDrawnCardIndices() {
-  return appState.draft.drawnCards
-    .map((_, idx) => idx)
-    .filter((idx) => idx >= 0);
+function openSharedViewer(kind, index, readingId = "") {
+  appState.viewer.kind = kind;
+  appState.viewer.index = index;
+  appState.viewer.readingId = readingId;
 }
 
-function shiftZoomedCard(delta) {
-  const indices = getDrawnCardIndices();
-  if (indices.length <= 1) return;
-
-  const current = appState.draft.zoomedCardIndex;
-  const currentPos = indices.indexOf(current);
-  if (currentPos < 0) return;
-
-  const nextPos = (currentPos + delta + indices.length) % indices.length;
-  appState.draft.zoomedCardIndex = indices[nextPos];
-  renderCurrentRoute(true);
+function closeSharedViewer(shouldRender = true) {
+  if (appState.viewer.kind === null) return;
+  appState.viewer.kind = null;
+  appState.viewer.index = null;
+  appState.viewer.readingId = "";
+  if (shouldRender) renderCurrentRoute(true);
 }
 
-function closeCardZoom() {
-  if (appState.draft.zoomedCardIndex === null) return;
-  appState.draft.zoomedCardIndex = null;
+function getSharedViewerContext() {
+  if (appState.viewer.kind === "draw") {
+    const idx = appState.viewer.index;
+    if (idx === null || idx < 0 || idx >= appState.draft.drawnCards.length) return null;
+    const deck = deckById(appState.draft.deckId);
+    return {
+      card: appState.draft.drawnCards[idx],
+      deckCardback: deck.cardback,
+      isRevealed: Boolean(appState.draft.revealed[idx]),
+      countLabel: `${idx + 1} of ${appState.draft.drawnCards.length}`,
+      faceDownLabel: "Face down - click to turn over",
+      captionPrefix: "",
+      total: appState.draft.drawnCards.length,
+      index: idx,
+    };
+  }
+
+  if (appState.viewer.kind === "browse") {
+    const deck = deckById(appState.browse.deckId);
+    const idx = appState.viewer.index;
+    if (!deck || idx === null || idx < 0 || idx >= deck.cards.length) return null;
+    return {
+      card: deck.cards[idx],
+      deckCardback: deck.cardback,
+      isRevealed: true,
+      countLabel: `${idx + 1} of ${deck.cards.length}`,
+      captionPrefix: deck.label,
+      total: deck.cards.length,
+      index: idx,
+    };
+  }
+
+  if (appState.viewer.kind === "reading") {
+    const reading = appState.readings.find((item) => item.id === appState.viewer.readingId);
+    const idx = appState.viewer.index;
+    if (!reading || idx === null || idx < 0 || idx >= reading.cards.length) return null;
+    const deck = deckById(reading.deckId);
+    return {
+      card: reading.cards[idx],
+      deckCardback: deck?.cardback || "",
+      isRevealed: true,
+      countLabel: `${idx + 1} of ${reading.cards.length}`,
+      captionPrefix: reading.deckLabel || deckLabel(reading.deckId),
+      total: reading.cards.length,
+      index: idx,
+    };
+  }
+
+  return null;
+}
+
+function renderSharedViewerOverlay() {
+  const context = getSharedViewerContext();
+  if (!context) return "";
+
+  return renderCardViewerOverlay({
+    card: context.card,
+    deckCardback: context.deckCardback,
+    isRevealed: context.isRevealed,
+    countLabel: context.countLabel,
+    faceDownLabel: context.faceDownLabel,
+    captionPrefix: context.captionPrefix,
+  });
+}
+
+function shiftSharedViewer(delta) {
+  const context = getSharedViewerContext();
+  if (!context || context.total <= 1) return;
+  const next = (context.index + delta + context.total) % context.total;
+
+  if (appState.viewer.kind === "browse") {
+    appState.browse.cardIndex = next;
+  }
+
+  openSharedViewer(appState.viewer.kind, next, appState.viewer.readingId);
   renderCurrentRoute(true);
 }
 
@@ -897,16 +953,20 @@ function animateCardsEntrance() {
   });
 }
 
-function bindCardZoomOverlay() {
+function bindSharedViewerOverlay() {
+  const context = getSharedViewerContext();
+  if (!context) return;
+
   bindCardViewerOverlay({
     onFlip: () => {
-      const idx = appState.draft.zoomedCardIndex;
+      if (appState.viewer.kind !== "draw") return;
+      const idx = appState.viewer.index;
       if (idx === null) return;
       appState.draft.revealed[idx] = true;
       renderCurrentRoute(true);
     },
-    onClose: closeCardZoom,
-    onShift: shiftZoomedCard,
+    onClose: () => closeSharedViewer(true),
+    onShift: shiftSharedViewer,
   });
 }
 
@@ -980,23 +1040,23 @@ function bindCardViewerOverlay({ onFlip, onClose, onShift }) {
 }
 
 function handleGlobalKeydown(event) {
-  if (appState.draft.zoomedCardIndex === null) return;
+  if (appState.viewer.kind === null) return;
 
   if (event.key === "Escape") {
     event.preventDefault();
-    closeCardZoom();
+    closeSharedViewer(true);
     return;
   }
 
   if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
     event.preventDefault();
-    shiftZoomedCard(-1);
+    shiftSharedViewer(-1);
     return;
   }
 
   if (event.key === "ArrowRight" || event.key === "ArrowDown") {
     event.preventDefault();
-    shiftZoomedCard(1);
+    shiftSharedViewer(1);
   }
 }
 
@@ -1020,6 +1080,8 @@ function renderReading(readingId) {
       ${renderCardGrid(reading.cards, {
         deckCardback: deck?.cardback || "",
         forceFaceUp: true,
+        interactiveFaceUp: true,
+        interactiveAttribute: "data-reading-card",
         gridClass: "reading-detail-cards",
       })}
       ${interpretation
@@ -1029,18 +1091,29 @@ function renderReading(readingId) {
         <button id="share-reading" class="secondary">Share Reading</button>
       </div>
     `,
-  });
+  }) + renderSharedViewerOverlay();
 }
 
 function bindReading() {
+  const route = parseRoute(window.location.pathname);
+  const reading = appState.readings.find((r) => r.id === route.readingId);
+
+  document.querySelectorAll("[data-reading-card]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const idx = Number(el.getAttribute("data-reading-card"));
+      if (!Number.isFinite(idx) || !reading) return;
+      openSharedViewer("reading", idx, reading.id);
+      renderCurrentRoute(true);
+    });
+  });
+
   document.getElementById("share-reading")?.addEventListener("click", () => {
-    const route = parseRoute(window.location.pathname);
-    const reading = appState.readings.find((r) => r.id === route.readingId);
     if (!reading) return;
     openShareSheet({ kind: "reading", reading });
   });
 
   bindBackButton();
+  bindSharedViewerOverlay();
 }
 
 function filteredReadings() {
@@ -1144,62 +1217,77 @@ function bindHistory() {
 }
 
 function renderSettings() {
-  const cacheRows = appState.decks.map((deck) => {
-    const status = appState.deckCacheStatus[deck.id] || "not-cached";
-    return `<li>${escapeHtml(deck.label)}: <span class="pill">${escapeHtml(status)}</span></li>`;
-  }).join("");
+  const cachedCount = appState.decks.filter((deck) => appState.deckCacheStatus[deck.id] === "cached").length;
+  const deckCards = appState.decks.map((deck) => renderSettingsDeckCard(deck)).join("");
 
   return renderPagePanel({
     backHref: "/",
     title: "Settings & Decks",
+    subtitle: "Defaults, offline controls, and deck management in one place.",
     panelClass: "settings-panel",
     body: `
-      <div class="form-grid">
-        <label>Default Deck
-          <select id="default-deck">${appState.decks.map((d) => `<option value="${d.id}" ${d.id === appState.defaults.deckId ? "selected" : ""}>${escapeHtml(d.label)}</option>`).join("")}</select>
-        </label>
-        <label>Default Card Count
-          <select id="default-count">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}" ${n === appState.defaults.cardCount ? "selected" : ""}>${n}</option>`).join("")}</select>
-        </label>
+      <section class="settings-controls-card">
+        <div class="settings-summary">
+          <article class="settings-summary-card">
+            <span class="settings-summary-label">Default deck</span>
+            <strong>${escapeHtml(deckLabel(appState.defaults.deckId))}</strong>
+          </article>
+          <article class="settings-summary-card">
+            <span class="settings-summary-label">Default spread</span>
+            <strong>${appState.defaults.cardCount} cards</strong>
+          </article>
+          <article class="settings-summary-card">
+            <span class="settings-summary-label">Cached decks</span>
+            <strong>${cachedCount} / ${appState.decks.length}</strong>
+          </article>
+        </div>
+        <div class="form-grid">
+          <label>Default Deck
+            <select id="default-deck">${appState.decks.map((d) => `<option value="${d.id}" ${d.id === appState.defaults.deckId ? "selected" : ""}>${escapeHtml(d.label)}</option>`).join("")}</select>
+          </label>
+          <label>Default Card Count
+            <select id="default-count">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}" ${n === appState.defaults.cardCount ? "selected" : ""}>${n}</option>`).join("")}</select>
+          </label>
+        </div>
+        <div class="button-row">
+          <button id="save-defaults">Save Defaults</button>
+          <button id="clear-cache" class="secondary">Clear Deck Cache</button>
+          <button id="share-archive" class="secondary">Share Archive</button>
+        </div>
+      </section>
+      <section class="settings-deck-library">
+        <div class="settings-block-header">
+          <div>
+            <p class="home-step-eyebrow">Deck library</p>
+            <h3>Available decks</h3>
+          </div>
+          ${renderMetaLine([`${appState.decks.length} decks`, `${cachedCount} cached`])}
+        </div>
+        <div class="deck-library-grid">
+          ${deckCards}
+        </div>
+      </section>
+      <div class="settings-sections settings-sections--info">
+        ${renderSettingsChecklist("Install & Offline Help", [
+          "<strong>iOS:</strong> Share -> Add to Home Screen",
+          "<strong>Android:</strong> Add to Home Screen from browser menu",
+          "<strong>Desktop:</strong> Use browser install option",
+          "<strong>Offline:</strong> Existing readings can be saved to file offline; message and email sharing need internet",
+        ])}
+        ${renderSettingsChecklist("Add a New Deck", [
+          "Create a folder at <code>web/decks/&lt;deck-id&gt;</code> using lowercase kebab-case for <code>deck-id</code>.",
+          "Add a manifest named exactly <code>&lt;deck-id&gt;.json</code> in that folder.",
+          "Include <code>menuName</code>, <code>description</code>, <code>license</code>, <code>attribution</code>, optional <code>url</code>, and a <code>cards</code> array.",
+          "Each card needs <code>filename</code>, and may also include <code>index</code> and <code>name</code>.",
+          "Place referenced card images in the same deck folder and add <code>cardback.jpg</code>.",
+          "Refresh the app after adding files; decks are discovered automatically.",
+        ])}
+        ${renderSettingsChecklist("Licenses & Attribution", [
+          "<strong>Icons:</strong> Industrial Sharp UI Icons by Siemens (MIT License).",
+          "<strong>CBD Tarot de Marseille:</strong> Creative Commons BY-NC-SA 3.0 International. Credit: CBD Tarot de Marseille by Dr. Yoav Ben-Dov, <a href=\"https://www.cbdtarot.com\" target=\"_blank\" rel=\"noopener noreferrer\">www.cbdtarot.com</a>.",
+          "<strong>Rider-Waite Tarot:</strong> Public Domain. Source: <a href=\"https://sacred-texts.com/tarot/index.htm\" target=\"_blank\" rel=\"noopener noreferrer\">sacred-texts.com/tarot/index.htm</a>.",
+        ])}
       </div>
-      <div class="button-row">
-        <button id="save-defaults">Save Defaults</button>
-        <button id="clear-cache" class="secondary">Clear Deck Cache</button>
-        <button id="share-archive" class="secondary">Share Archive</button>
-      </div>
-      <div class="settings-sections">
-        <section class="share-option settings-section">
-          <h4>Install & Offline Help</h4>
-          <ul class="content-list">
-            <li><strong>iOS:</strong> Share -> Add to Home Screen</li>
-            <li><strong>Android:</strong> Add to Home Screen from browser menu</li>
-            <li><strong>Desktop:</strong> Use browser install option</li>
-            <li><strong>Offline:</strong> Existing readings can be shared to file offline; message/email sharing needs internet</li>
-          </ul>
-        </section>
-        <section class="share-option settings-section">
-          <h4>Add a New Deck</h4>
-          <ul class="content-list">
-            <li>Create a folder at <code>web/decks/&lt;deck-id&gt;</code> using lowercase kebab-case for <code>deck-id</code> (example: <code>my-art-deck</code>).</li>
-            <li>Add a manifest named exactly <code>&lt;deck-id&gt;.json</code> in that folder (example: <code>my-art-deck.json</code>).</li>
-            <li>Manifest format: a JSON object with <code>menuName</code>, <code>description</code>, <code>license</code>, <code>attribution</code>, optional <code>url</code>, and <code>cards</code> array.</li>
-            <li>In <code>cards</code>, each card object must include <code>filename</code>, and can optionally include <code>index</code> and <code>name</code>.</li>
-            <li>Place all card image files referenced by <code>filename</code> in the same deck folder.</li>
-            <li>Add a required card back image named exactly <code>cardback.jpg</code> in the same folder.</li>
-            <li>Refresh the app after adding files; decks are discovered automatically from the <code>web/decks</code> folder.</li>
-          </ul>
-        </section>
-        <section class="share-option settings-section">
-          <h4>Licenses & Attribution</h4>
-          <ul class="content-list">
-            <li><strong>Icons:</strong> Industrial Sharp UI Icons by Siemens (MIT License).</li>
-            <li><strong>CBD Tarot de Marseille:</strong> Creative Commons BY-NC-SA 3.0 International. Credit: CBD Tarot de Marseille by Dr. Yoav Ben-Dov, <a href="https://www.cbdtarot.com" target="_blank" rel="noopener noreferrer">www.cbdtarot.com</a>.</li>
-            <li><strong>Rider-Waite Tarot:</strong> Public Domain. Source: <a href="https://sacred-texts.com/tarot/index.htm" target="_blank" rel="noopener noreferrer">sacred-texts.com/tarot/index.htm</a>.</li>
-          </ul>
-        </section>
-      </div>
-      <p><strong>Deck cache status</strong></p>
-      <ul class="content-list">${cacheRows}</ul>
     `,
   });
 }
@@ -1256,28 +1344,6 @@ async function clearDeckCache() {
   }
 }
 
-function renderReadingPreview(reading) {
-  const date = new Date(reading.createdAt).toLocaleString();
-  const deckName = escapeHtml(reading.deckLabel || deckLabel(reading.deckId));
-  const n = reading.cards.length;
-  const cardCount = `${n} card${n !== 1 ? "s" : ""}`;
-  const interpretation = (reading.interpretation || "").trim();
-  const cardThumbs = reading.cards
-    .map((c) => c.imagePath
-      ? `<img class="share-preview-thumb" src="${escapeHtml(c.imagePath)}" alt="${escapeHtml(c.name)}" title="${escapeHtml(c.name)}" loading="lazy" />`
-      : `<span class="share-preview-thumb-label">${escapeHtml(c.name)}</span>`)
-    .join("");
-
-  return `
-    <div class="share-preview">
-      <p class="share-preview-meta">Reading for ${escapeHtml(date)}, ${deckName}, ${cardCount}.</p>
-      <h4 class="share-preview-question">${escapeHtml(reading.question)}</h4>
-      <div class="share-preview-thumbs">${cardThumbs}</div>
-      ${interpretation ? `<p class="share-preview-interpretation">${escapeHtml(interpretation)}</p>` : ""}
-    </div>
-  `;
-}
-
 function openShareSheet(params) {
   const { kind } = params;
   const isArchive = kind === "archive";
@@ -1286,7 +1352,6 @@ function openShareSheet(params) {
   let body;
 
   if (!isArchive) {
-    const reading = params.reading;
     const disabledAttr = disabled ? "disabled" : "";
     const onlinePill = disabled ? "<span class='pill offline'>Online required</span>" : "";
     body = `
@@ -1296,7 +1361,15 @@ function openShareSheet(params) {
             <h3>Share Reading</h3>
             <button class="share-close-btn" data-share="close" type="button" aria-label="Close">&#215;</button>
           </div>
-          ${renderReadingPreview(reading)}
+          <div class="share-preview-controls" role="tablist" aria-label="Share preview format">
+            <button class="secondary preview-mode-btn selected" type="button" data-preview-mode="message">Message</button>
+            <button class="secondary preview-mode-btn" type="button" data-preview-mode="email">Email</button>
+            <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-text">Text</button>
+            <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-json">JSON</button>
+          </div>
+          <div class="share-preview-frame" id="share-preview-frame">
+            <p class="muted">Preparing preview…</p>
+          </div>
           <hr class="separator" style="margin:0">
           <div>
             <p class="share-how-label">Share as</p>
@@ -1329,6 +1402,15 @@ function openShareSheet(params) {
           </div>
           <p class="muted" style="margin:0">Choose one or more readings, then select how to share.</p>
           ${disabled ? "<p class='muted' style='margin:0;font-size:0.87rem'>Save to File works offline. Message and email sharing need internet.</p>" : ""}
+          <div class="share-preview-controls" role="tablist" aria-label="Share preview format">
+            <button class="secondary preview-mode-btn selected" type="button" data-preview-mode="message">Message</button>
+            <button class="secondary preview-mode-btn" type="button" data-preview-mode="email">Email</button>
+            <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-text">Text</button>
+            <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-json">JSON</button>
+          </div>
+          <div class="share-preview-frame" id="share-preview-frame">
+            <p class="muted">Preparing preview…</p>
+          </div>
           <div class="share-option archive-picker">
             <h4>Readings to include</h4>
             <div class="button-row">
@@ -1391,6 +1473,52 @@ function openShareSheet(params) {
     button.addEventListener("click", () => {
       const mode = button.getAttribute("data-archive-select");
       setArchiveSelection(mode);
+      updatePreview();
+    });
+  });
+
+  backdrop.querySelectorAll("[data-archive-reading-id]").forEach((input) => {
+    input.addEventListener("change", () => {
+      updatePreview();
+    });
+  });
+
+  let previewMode = "message";
+  let previewRequest = 0;
+
+  function buildCurrentPayload() {
+    return isArchive
+      ? buildArchivePayload(appState.readings, getSelectedArchiveIds(), { deckLabelResolver: deckLabel })
+      : buildReadingPayload(params.reading, { deckLabelResolver: deckLabel });
+  }
+
+  async function updatePreview(mode = previewMode) {
+    previewMode = mode;
+    const frame = document.getElementById("share-preview-frame");
+    if (!frame) return;
+
+    backdrop.querySelectorAll("[data-preview-mode]").forEach((button) => {
+      button.classList.toggle("selected", button.getAttribute("data-preview-mode") === mode);
+    });
+
+    const payload = buildCurrentPayload();
+    if (!payload) {
+      frame.innerHTML = `<p class="muted">${isArchive ? "Select at least one reading to preview." : "No reading available to preview."}</p>`;
+      return;
+    }
+
+    const requestId = ++previewRequest;
+    frame.innerHTML = "<p class='muted'>Preparing preview…</p>";
+    const markup = await buildSharePreviewMarkup(mode, payload);
+    if (requestId !== previewRequest) return;
+    frame.innerHTML = markup;
+  }
+
+  backdrop.querySelectorAll("[data-preview-mode]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const mode = button.getAttribute("data-preview-mode");
+      if (!mode) return;
+      updatePreview(mode);
     });
   });
 
@@ -1402,9 +1530,7 @@ function openShareSheet(params) {
         return;
       }
 
-      const payload = isArchive
-        ? buildArchivePayload(appState.readings, getSelectedArchiveIds(), { deckLabelResolver: deckLabel })
-        : buildReadingPayload(params.reading, { deckLabelResolver: deckLabel });
+      const payload = buildCurrentPayload();
       if (!payload) {
         alert(isArchive ? "Select at least one reading to share." : "No readings available to share yet.");
         return;
@@ -1433,6 +1559,26 @@ function openShareSheet(params) {
       }
     });
   });
+
+  updatePreview(previewMode);
+}
+
+async function buildSharePreviewMarkup(mode, payload) {
+  if (mode === "email") {
+    const html = payload.reading
+      ? await buildReadingEmailHtml(payload.reading)
+      : buildArchiveEmailHtml(payload.textContent, payload.emailSubject);
+    return `<iframe class="share-preview share-preview-email-frame" title="Email preview" sandbox="" srcdoc="${escapeHtml(html)}"></iframe>`;
+  }
+
+  if (mode === "save-json") {
+    return `<pre class="share-preview share-preview-code">${escapeHtml(payload.jsonContent)}</pre>`;
+  }
+
+  const textContent = mode === "message"
+    ? (payload.messageTextContent || payload.textContent)
+    : payload.textContent;
+  return `<pre class="share-preview share-preview-code">${escapeHtml(textContent)}</pre>`;
 }
 
 function downloadFile(filename, content, mimeType) {
