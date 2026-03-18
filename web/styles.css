@@ -777,3 +777,373 @@ button:disabled {
     overflow-x: hidden;
   }
 }
+
+/* ── UI Overhaul 2026 ─────────────────────────────────────────────────────── */
+
+:root {
+  --flip-duration: 420ms;
+  --enter-duration: 350ms;
+  --journal-thumb-size: 50px;
+}
+
+/* ── Card 3D flip ── */
+
+.card-slot {
+  perspective: 900px;
+}
+
+.card-inner {
+  width: 100%;
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform var(--flip-duration) ease;
+}
+
+.card-face {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.18rem, 0.8vw, 0.55rem);
+  width: 100%;
+}
+
+.card-face-front {
+  transform: rotateY(180deg);
+}
+
+.card-slot.revealed .card-inner {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-inner {
+    transition: none;
+  }
+}
+
+/* ── Card entrance animation ── */
+
+@keyframes cardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.card-slot.entering {
+  opacity: 0;
+  animation: cardEnter var(--enter-duration) ease forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-slot.entering {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* ── Zoom backdrop vignette + card name ── */
+
+.card-zoom-backdrop {
+  background: radial-gradient(ellipse at center, #2a1c14 30%, #0d0906 100%);
+}
+
+.zoom-card-name {
+  font-family: "Fraunces", "Georgia", serif;
+  font-size: clamp(1rem, 2.5vw, 1.35rem);
+  font-weight: 600;
+  color: #f7f2ea;
+  margin: 0;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+
+/* ── Home ritual step flow ── */
+
+.home-step {
+  margin-top: 1.15rem;
+}
+
+.home-step.step-hidden {
+  display: none;
+}
+
+@keyframes stepReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.home-step.step-revealed {
+  animation: stepReveal 260ms ease forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-step.step-revealed {
+    animation: none;
+  }
+}
+
+.home-step-eyebrow {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 0.6rem;
+}
+
+.home-question-label {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.home-question-label textarea {
+  min-height: auto;
+  resize: none;
+  font-size: 1.05rem;
+  line-height: 1.5;
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-md);
+}
+
+/* ── Deck tiles ── */
+
+.deck-tiles {
+  display: flex;
+  gap: 0.65rem;
+  overflow-x: auto;
+  padding-bottom: 0.3rem;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+button.deck-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.55rem 0.65rem;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, #fffaf2, #fdf3e3);
+  color: var(--text);
+  min-width: 88px;
+  flex-shrink: 0;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+button.deck-tile:hover {
+  transform: none;
+  filter: none;
+  border-color: var(--action);
+}
+
+button.deck-tile.selected {
+  border-color: var(--action);
+  background: linear-gradient(180deg, #edf7f2, #d8f0e4);
+  box-shadow: 0 0 0 3px rgba(22, 105, 79, 0.18);
+}
+
+.deck-tile-thumb {
+  width: 52px;
+  height: 83px;
+  object-fit: cover;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  display: block;
+}
+
+.deck-tile-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.25;
+  max-width: 76px;
+  overflow-wrap: break-word;
+}
+
+/* ── Card count buttons ── */
+
+.count-buttons {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+button.count-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, #fffaf2, #fdf3e3);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 1.05rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+button.count-btn:hover {
+  transform: none;
+  filter: none;
+  border-color: var(--action);
+}
+
+button.count-btn.selected {
+  border-color: var(--action);
+  background: linear-gradient(180deg, #edf7f2, #d8f0e4);
+  color: var(--action-strong);
+  box-shadow: 0 0 0 3px rgba(22, 105, 79, 0.18);
+}
+
+/* ── History journal cards ── */
+
+.reading-journal-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.reading-journal-card {
+  position: relative;
+  background: #fffdf9;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 0.85rem 0.75rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+  text-align: left;
+  width: 100%;
+}
+
+.reading-journal-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 4px 16px rgba(65, 32, 12, 0.12);
+}
+
+.journal-thumbs {
+  display: flex;
+  margin-bottom: 0.65rem;
+}
+
+.journal-thumb {
+  width: var(--journal-thumb-size);
+  height: calc(var(--journal-thumb-size) * 1.58);
+  object-fit: cover;
+  border-radius: 5px;
+  border: 2px solid #fffdf9;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.14);
+  flex-shrink: 0;
+  display: block;
+}
+
+.journal-thumb + .journal-thumb {
+  margin-left: -13px;
+}
+
+.journal-question {
+  font-family: "Fraunces", "Georgia", serif;
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0 0 0.32rem;
+  line-height: 1.35;
+  color: var(--text);
+  padding-right: 1.8rem;
+}
+
+.journal-excerpt {
+  font-size: 0.87rem;
+  color: var(--muted);
+  margin: 0 0 0.6rem;
+  line-height: 1.55;
+  max-height: 2.5em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+  mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+}
+
+.journal-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.journal-deck-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.14rem 0.52rem;
+  border: 1px solid var(--border-strong);
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: #f0e8d8;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.journal-date {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-left: auto;
+}
+
+button.journal-delete {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border-color: transparent;
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 150ms ease, background 150ms ease;
+  cursor: pointer;
+}
+
+.reading-journal-card:hover button.journal-delete,
+.reading-journal-card:focus-within button.journal-delete {
+  opacity: 1;
+}
+
+button.journal-delete:hover {
+  transform: none;
+  filter: none;
+  opacity: 1;
+  background: rgba(168, 68, 69, 0.1);
+  border-color: rgba(168, 68, 69, 0.25);
+}
+
+button.journal-delete img {
+  width: 60%;
+  height: 60%;
+  object-fit: contain;
+  display: block;
+}

@@ -27,6 +27,8 @@ const DECK_CACHE_STORE = "card_reader_cached_decks";
 const DECK_CACHE_NAME = "deck-assets-v1";
 const QUESTION_PLACEHOLDER = "The question for this reading";
 
+let drawEntranceDone = false;
+
 const storage = {
   loadJSON(key, fallbackValue) {
     try {
@@ -266,6 +268,10 @@ function renderCurrentRoute(preserveScroll = false) {
     case "draw":
       app.innerHTML = renderDraw();
       bindDraw();
+      if (!drawEntranceDone) {
+        animateCardsEntrance();
+        drawEntranceDone = true;
+      }
       break;
     case "reading":
       app.innerHTML = renderReading(route.readingId);
@@ -358,34 +364,77 @@ function renderSectionHeader(title, subtitle = "") {
 }
 
 function renderHome() {
-  const deckOptions = appState.decks.map((deck) => {
-    const selected = deck.id === appState.draft.deckId ? "selected" : "";
-    return `<option value="${deck.id}" ${selected}>${escapeHtml(deck.label)}</option>`;
+  const hasQuestion = appState.draft.question.trim().length > 0;
+  const hasDeck = Boolean(appState.draft.deckId);
+  const hasCount = Boolean(appState.draft.cardCount);
+
+  const deckTiles = appState.decks.map((deck) => {
+    const isSelected = deck.id === appState.draft.deckId;
+    return `
+      <button class="deck-tile${isSelected ? " selected" : ""}" data-deck-id="${escapeHtml(deck.id)}" type="button" aria-pressed="${isSelected}">
+        ${deck.cardback ? `<img class="deck-tile-thumb" src="${escapeHtml(deck.cardback)}" alt="" loading="lazy" />` : ""}
+        <span class="deck-tile-name">${escapeHtml(deck.label)}</span>
+      </button>
+    `;
   }).join("");
+
+  const countButtons = [1, 2, 3, 4, 5, 6, 7].map((n) => {
+    const isSelected = n === appState.draft.cardCount;
+    return `<button class="count-btn${isSelected ? " selected" : ""}" data-count="${n}" type="button" aria-pressed="${isSelected}">${n}</button>`;
+  }).join("");
+
+  const showDeck = hasQuestion;
+  const showCount = hasQuestion && hasDeck;
+  const showDraw = hasQuestion && hasDeck && hasCount;
 
   return `
     <section class="panel">
       ${renderSectionHeader("New Reading")}
-      <div class="form-grid">
-        <label>Question
-          <input id="question" type="text" value="${escapeHtml(appState.draft.question)}" placeholder="${escapeHtml(QUESTION_PLACEHOLDER)}" />
-        </label>
-        <label>Deck
-          <select id="deck">${deckOptions}</select>
-        </label>
-        <label>Cards
-          <select id="card-count">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}" ${n === appState.draft.cardCount ? "selected" : ""}>${n}</option>`).join("")}</select>
+
+      <div class="home-step" id="home-step-question">
+        <label class="home-question-label">
+          <span class="home-step-eyebrow">What's your question?</span>
+          <textarea id="question" rows="2" placeholder="${escapeHtml(QUESTION_PLACEHOLDER)}">${escapeHtml(appState.draft.question)}</textarea>
         </label>
       </div>
-      <div class="button-row">
-        <button id="start-draw">Draw cards</button>
+
+      <div class="home-step${showDeck ? "" : " step-hidden"}" id="home-step-deck">
+        <p class="home-step-eyebrow">Choose a deck</p>
+        <div class="deck-tiles" role="group" aria-label="Deck selection">${deckTiles}</div>
+      </div>
+
+      <div class="home-step${showCount ? "" : " step-hidden"}" id="home-step-count">
+        <p class="home-step-eyebrow">How many cards?</p>
+        <div class="count-buttons" role="group" aria-label="Card count">${countButtons}</div>
+      </div>
+
+      <div class="home-step${showDraw ? "" : " step-hidden"}" id="home-step-draw">
+        <div class="button-row">
+          <button id="start-draw">Draw cards</button>
+        </div>
       </div>
     </section>
   `;
 }
 
+function showHomeStep(stepId) {
+  const el = document.getElementById(stepId);
+  if (!el || !el.classList.contains("step-hidden")) return;
+  el.classList.remove("step-hidden");
+  el.offsetHeight; // force reflow so animation triggers
+  el.classList.add("step-revealed");
+}
+
+function hideHomeStep(stepId) {
+  const el = document.getElementById(stepId);
+  if (!el || el.classList.contains("step-hidden")) return;
+  el.classList.remove("step-revealed");
+  el.classList.add("step-hidden");
+}
+
 function bindHome() {
   const questionInput = document.getElementById("question");
+
   const startDraw = async () => {
     appState.draft.question = (questionInput?.value || "").trim();
     if (!canStartDraw()) return;
@@ -395,23 +444,70 @@ function bindHome() {
     appState.draft.zoomedCardIndex = null;
     appState.draft.stage = "draw";
     appState.draft.interpretationText = "";
+    drawEntranceDone = false;
     navigate(APP_ROUTES.DRAW);
+  };
+
+  const updateSteps = () => {
+    const hasQ = (questionInput?.value || "").trim().length > 0;
+    const hasDeck = Boolean(appState.draft.deckId);
+    const hasCount = Boolean(appState.draft.cardCount);
+
+    if (hasQ) {
+      showHomeStep("home-step-deck");
+      if (hasDeck) {
+        showHomeStep("home-step-count");
+        if (hasCount) showHomeStep("home-step-draw");
+        else hideHomeStep("home-step-draw");
+      } else {
+        hideHomeStep("home-step-count");
+        hideHomeStep("home-step-draw");
+      }
+    } else {
+      hideHomeStep("home-step-deck");
+      hideHomeStep("home-step-count");
+      hideHomeStep("home-step-draw");
+    }
   };
 
   questionInput?.addEventListener("input", (e) => {
     appState.draft.question = e.target.value;
+    updateSteps();
   });
+
   questionInput?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
     startDraw();
   });
-  document.getElementById("deck")?.addEventListener("change", (e) => {
-    appState.draft.deckId = e.target.value;
+
+  document.querySelectorAll(".deck-tile").forEach((el) => {
+    el.addEventListener("click", () => {
+      const deckId = el.getAttribute("data-deck-id");
+      if (!deckId) return;
+      appState.draft.deckId = deckId;
+      document.querySelectorAll(".deck-tile").forEach((t) => {
+        const isThis = t.getAttribute("data-deck-id") === deckId;
+        t.classList.toggle("selected", isThis);
+        t.setAttribute("aria-pressed", String(isThis));
+      });
+      updateSteps();
+    });
   });
-  document.getElementById("card-count")?.addEventListener("change", (e) => {
-    appState.draft.cardCount = clampCardCount(e.target.value);
+
+  document.querySelectorAll(".count-btn").forEach((el) => {
+    el.addEventListener("click", () => {
+      const count = clampCardCount(el.getAttribute("data-count"));
+      appState.draft.cardCount = count;
+      document.querySelectorAll(".count-btn").forEach((b) => {
+        const isThis = Number(b.getAttribute("data-count")) === count;
+        b.classList.toggle("selected", isThis);
+        b.setAttribute("aria-pressed", String(isThis));
+      });
+      updateSteps();
+    });
   });
+
   document.getElementById("start-draw")?.addEventListener("click", startDraw);
 }
 
@@ -443,18 +539,17 @@ function renderDraw() {
 
   const slots = appState.draft.drawnCards.map((card, idx) => {
     const isRevealed = Boolean(appState.draft.revealed[idx]);
-    if (isRevealed) {
-      return `
-        <button class="card-slot secondary" data-reveal="${idx}" data-zoomable="true">
-          ${card.imagePath ? `<img class="card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" loading="lazy" />` : ""}
-          <span>${escapeHtml(card.name)}</span>
-        </button>
-      `;
-    }
-
     return `
-      <button class="card-slot secondary" data-reveal="${idx}">
-        ${deck.cardback ? `<img class="card-image" src="${escapeHtml(deck.cardback)}" alt="Card back" loading="lazy" />` : "<span>Face Down</span>"}
+      <button class="card-slot secondary${isRevealed ? " revealed" : ""}" data-reveal="${idx}">
+        <div class="card-inner">
+          <div class="card-face card-face-back">
+            ${deck.cardback ? `<img class="card-image" src="${escapeHtml(deck.cardback)}" alt="Card back" loading="lazy" />` : "<span>Face Down</span>"}
+          </div>
+          <div class="card-face card-face-front">
+            ${card.imagePath ? `<img class="card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" loading="lazy" />` : ""}
+            <span>${escapeHtml(card.name)}</span>
+          </div>
+        </div>
       </button>
     `;
   }).join("");
@@ -497,14 +592,16 @@ function bindDraw() {
         return;
       }
       appState.draft.revealed[idx] = true;
-      renderCurrentRoute(true);
+      el.classList.add("revealed");
     });
   });
   document.getElementById("reveal-all")?.addEventListener("click", () => {
     appState.draft.drawnCards.forEach((_, idx) => {
       appState.draft.revealed[idx] = true;
     });
-    renderCurrentRoute(true);
+    document.querySelectorAll("[data-reveal]").forEach((el) => {
+      el.classList.add("revealed");
+    });
   });
   document.getElementById("to-interpret")?.addEventListener("click", () => {
     appState.draft.zoomedCardIndex = null;
@@ -564,7 +661,7 @@ function renderCardZoomOverlay() {
               </button>
             `}
           <figcaption class="card-zoom-caption">
-            <strong>${isRevealed ? escapeHtml(card.name) : faceDownLabel}</strong>
+            ${isRevealed ? `<p class="zoom-card-name">${escapeHtml(card.name)}</p>` : `<strong>${faceDownLabel}</strong>`}
             <span class="muted">${countLabel} · Swipe left/right or use arrow keys · Swipe up/down or press Escape to close</span>
           </figcaption>
         </figure>
@@ -596,6 +693,14 @@ function closeCardZoom() {
   if (appState.draft.zoomedCardIndex === null) return;
   appState.draft.zoomedCardIndex = null;
   renderCurrentRoute(true);
+}
+
+function animateCardsEntrance() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  document.querySelectorAll(".card-slot").forEach((el, i) => {
+    el.classList.add("entering");
+    el.style.animationDelay = `${i * 80}ms`;
+  });
 }
 
 function bindCardZoomOverlay() {
@@ -742,17 +847,33 @@ function renderHistory() {
   ].join("");
 
   const list = filteredReadings().length > 0
-    ? filteredReadings().map((r) => `
-      <li>
-        <div class="history-row">
-          <button class="secondary history-open" data-reading-id="${r.id}">
-            ${new Date(r.createdAt).toLocaleDateString()} • ${escapeHtml(r.deckLabel || deckLabel(r.deckId))} • ${escapeHtml(r.question.slice(0, 48))}
-          </button>
-          <button class="secondary history-delete" data-delete-reading-id="${r.id}" aria-label="Delete reading" title="Delete reading">
-            <img src="/icons/cancelled-svgrepo-com.svg" alt="" />
-          </button>
-        </div>
-      </li>`).join("")
+    ? filteredReadings().map((r) => {
+      const thumbs = r.cards.slice(0, 4).map((card) => {
+        const src = card.imagePath || deckById(r.deckId)?.cardback || "";
+        const alt = card.imagePath ? escapeHtml(card.name) : "";
+        return src ? `<img class="journal-thumb" src="${escapeHtml(src)}" alt="${alt}" loading="lazy" />` : "";
+      }).join("");
+
+      const excerpt = (r.interpretation || "").trim();
+      const deckName = escapeHtml(r.deckLabel || deckLabel(r.deckId));
+      const dateStr = new Date(r.createdAt).toLocaleDateString();
+
+      return `
+        <li>
+          <div class="reading-journal-card" data-reading-id="${r.id}">
+            ${thumbs ? `<div class="journal-thumbs">${thumbs}</div>` : ""}
+            <h3 class="journal-question">${escapeHtml(r.question)}</h3>
+            ${excerpt ? `<p class="journal-excerpt">${escapeHtml(excerpt)}</p>` : ""}
+            <div class="journal-meta">
+              <span class="journal-deck-badge">${deckName}</span>
+              <span class="journal-date">${dateStr}</span>
+            </div>
+            <button class="journal-delete" data-delete-reading-id="${r.id}" aria-label="Delete reading" title="Delete reading">
+              <img src="/icons/cancelled-svgrepo-com.svg" alt="" />
+            </button>
+          </div>
+        </li>`;
+    }).join("")
     : "<li class='muted'>No readings match this filter.</li>";
 
   return `
@@ -766,7 +887,7 @@ function renderHistory() {
           <select id="history-deck">${deckOptions}</select>
         </label>
       </div>
-      <ul class="reading-list">${list}</ul>
+      <ul class="reading-journal-list">${list}</ul>
     </section>
   `;
 }
@@ -786,7 +907,8 @@ function bindHistory() {
     });
   });
   document.querySelectorAll("[data-delete-reading-id]").forEach((el) => {
-    el.addEventListener("click", () => {
+    el.addEventListener("click", (event) => {
+      event.stopPropagation();
       const readingId = el.getAttribute("data-delete-reading-id");
       if (!readingId) return;
       const reading = appState.readings.find((r) => r.id === readingId);
