@@ -1257,6 +1257,196 @@ button.journal-delete img {
   display: block;
 }
 
+/* ── Landing page tiles ── */
+
+.landing-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.9rem;
+}
+
+.landing-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 2rem 1rem 1.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+  transition: box-shadow 180ms ease, border-color 180ms ease, transform 180ms ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.landing-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.landing-tile:hover {
+  transform: translateY(-3px);
+  filter: none;
+  box-shadow: 0 12px 28px rgba(65, 32, 12, 0.14);
+  border-color: var(--border-strong);
+}
+
+.landing-tile:hover::before {
+  opacity: 1;
+}
+
+.landing-tile--new {
+  background: linear-gradient(160deg, #fffaf0, #f9edd6);
+}
+.landing-tile--new::before {
+  background: radial-gradient(circle at 60% 0%, rgba(255, 200, 100, 0.18), transparent 60%);
+}
+
+.landing-tile--history {
+  background: linear-gradient(160deg, #f5f9f6, #e8f3eb);
+}
+.landing-tile--history::before {
+  background: radial-gradient(circle at 60% 0%, rgba(100, 180, 130, 0.15), transparent 60%);
+}
+
+.landing-tile--browse {
+  background: linear-gradient(160deg, #f5f0f9, #ede5f5);
+}
+.landing-tile--browse::before {
+  background: radial-gradient(circle at 60% 0%, rgba(150, 100, 200, 0.12), transparent 60%);
+}
+
+.landing-tile--dim {
+  opacity: 0.72;
+}
+
+.landing-tile-icon {
+  font-size: 2.4rem;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.landing-tile-title {
+  font-family: "Fraunces", "Georgia", serif;
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.landing-tile-subtitle {
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+@media (max-width: 580px) {
+  .landing-tiles {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-tile {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 1.1rem 1.1rem;
+    gap: 0.9rem;
+    text-align: left;
+  }
+
+  .landing-tile-icon {
+    font-size: 1.8rem;
+    flex-shrink: 0;
+  }
+}
+
+/* ── Browse Cards ── */
+
+.browse-viewer {
+  margin-top: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.browse-card-wrap {
+  width: min(280px, 72vw);
+}
+
+.browse-card-image {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(65, 32, 12, 0.22);
+  border: 1px solid var(--border);
+}
+
+.browse-card-placeholder {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.browse-card-name {
+  font-family: "Fraunces", "Georgia", serif;
+  font-size: 1.35rem;
+  font-weight: 600;
+  margin: 0;
+  text-align: center;
+  color: var(--text);
+}
+
+.browse-card-counter {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+.browse-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(320px, 88vw);
+}
+
+.browse-nav-btn {
+  width: 3rem;
+  height: 3rem;
+  min-width: 3rem;
+  border-radius: 999px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  flex-shrink: 0;
+}
+
+.browse-nav-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.browse-nav-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--action);
+  transition: width 150ms ease;
+}
+
 /* ── Reading Detail ── */
 
 .reading-detail-panel {

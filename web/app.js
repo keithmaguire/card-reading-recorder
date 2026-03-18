@@ -1,6 +1,8 @@
 const APP_ROUTES = {
   HOME: "/",
+  NEW: "/new",
   DRAW: "/draw",
+  BROWSE: "/browse",
   HISTORY: "/history",
   SETTINGS: "/settings",
   HELP: "/help/install-offline",
@@ -77,6 +79,10 @@ const appState = {
   historyFilter: {
     search: "",
     deckId: "all",
+  },
+  browse: {
+    deckId: "",
+    cardIndex: 0,
   },
   cachedDeckIds: new Set(),
   deckCacheStatus: {},
@@ -214,7 +220,9 @@ function navigate(path) {
 
 function parseRoute(pathname) {
   if (pathname === APP_ROUTES.HOME) return { name: "home" };
+  if (pathname === APP_ROUTES.NEW) return { name: "new" };
   if (pathname === APP_ROUTES.DRAW) return { name: "draw" };
+  if (pathname === APP_ROUTES.BROWSE) return { name: "browse" };
   if (pathname === "/interpret") return { name: "legacy-interpret" };
   if (pathname === APP_ROUTES.HISTORY) return { name: "history" };
   if (pathname === APP_ROUTES.SETTINGS) return { name: "settings" };
@@ -227,7 +235,7 @@ function parseRoute(pathname) {
 }
 
 function guardRoute(route) {
-  if (route.name === "draw" && !canStartDraw()) return APP_ROUTES.HOME;
+  if (route.name === "draw" && !canStartDraw()) return APP_ROUTES.NEW;
   if (route.name === "legacy-interpret") return APP_ROUTES.DRAW;
   if (route.name === "reading") {
     const exists = appState.readings.some((r) => r.id === route.readingId);
@@ -261,9 +269,13 @@ function renderCurrentRoute(preserveScroll = false) {
 
   switch (route.name) {
     case "home":
-      appState.draft.question = "";
       app.innerHTML = renderHome();
       bindHome();
+      break;
+    case "new":
+      appState.draft.question = "";
+      app.innerHTML = renderNew();
+      bindNew();
       break;
     case "draw":
       app.innerHTML = renderDraw();
@@ -272,6 +284,11 @@ function renderCurrentRoute(preserveScroll = false) {
         animateCardsEntrance();
         drawEntranceDone = true;
       }
+      break;
+    case "browse":
+      if (!appState.browse.deckId) appState.browse.deckId = appState.decks[0]?.id || "";
+      app.innerHTML = renderBrowse();
+      bindBrowse();
       break;
     case "reading":
       app.innerHTML = renderReading(route.readingId);
@@ -364,6 +381,35 @@ function renderSectionHeader(title, subtitle = "") {
 }
 
 function renderHome() {
+  const hasReadings = appState.readings.length > 0;
+  return `
+    <div class="landing-tiles">
+      <button class="landing-tile landing-tile--new" id="tile-new">
+        <span class="landing-tile-icon" aria-hidden="true">✦</span>
+        <span class="landing-tile-title">New Reading</span>
+        <span class="landing-tile-subtitle">Ask a question and draw your cards</span>
+      </button>
+      <button class="landing-tile landing-tile--history${hasReadings ? "" : " landing-tile--dim"}" id="tile-history">
+        <span class="landing-tile-icon" aria-hidden="true">◈</span>
+        <span class="landing-tile-title">Review Readings</span>
+        <span class="landing-tile-subtitle">${hasReadings ? `${appState.readings.length} reading${appState.readings.length !== 1 ? "s" : ""} saved` : "No readings yet"}</span>
+      </button>
+      <button class="landing-tile landing-tile--browse" id="tile-browse">
+        <span class="landing-tile-icon" aria-hidden="true">❖</span>
+        <span class="landing-tile-title">Browse Cards</span>
+        <span class="landing-tile-subtitle">Explore your decks card by card</span>
+      </button>
+    </div>
+  `;
+}
+
+function bindHome() {
+  document.getElementById("tile-new")?.addEventListener("click", () => navigate(APP_ROUTES.NEW));
+  document.getElementById("tile-history")?.addEventListener("click", () => navigate(APP_ROUTES.HISTORY));
+  document.getElementById("tile-browse")?.addEventListener("click", () => navigate(APP_ROUTES.BROWSE));
+}
+
+function renderNew() {
   const hasQuestion = appState.draft.question.trim().length > 0;
   const hasDeck = Boolean(appState.draft.deckId);
   const hasCount = Boolean(appState.draft.cardCount);
@@ -434,7 +480,7 @@ function hideHomeStep(stepId) {
   el.classList.add("step-hidden");
 }
 
-function bindHome() {
+function bindNew() {
   const questionInput = document.getElementById("question");
 
   const startDraw = async () => {
@@ -516,6 +562,89 @@ function bindHome() {
   });
 
   document.getElementById("start-draw")?.addEventListener("click", startDraw);
+}
+
+function renderBrowse() {
+  const deckTiles = appState.decks.map((deck) => {
+    const isSelected = deck.id === appState.browse.deckId;
+    const previewImg = deck.cards[0]?.imagePath || deck.cardback || "";
+    const previewAlt = deck.cards[0]?.name ? escapeHtml(deck.cards[0].name) : "";
+    return `
+      <button class="deck-tile${isSelected ? " selected" : ""}" data-browse-deck="${escapeHtml(deck.id)}" type="button" aria-pressed="${isSelected}">
+        ${previewImg ? `<img class="deck-tile-thumb" src="${escapeHtml(previewImg)}" alt="${previewAlt}" loading="lazy" />` : ""}
+        <span class="deck-tile-name">${escapeHtml(deck.label)}</span>
+      </button>
+    `;
+  }).join("");
+
+  const deck = deckById(appState.browse.deckId);
+  const cards = deck?.cards || [];
+  const total = cards.length;
+  const idx = Math.max(0, Math.min(appState.browse.cardIndex, total - 1));
+  const card = cards[idx];
+
+  const viewer = card ? `
+    <div class="browse-viewer" id="browse-viewer">
+      <div class="browse-card-wrap">
+        ${card.imagePath
+          ? `<img class="browse-card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" />`
+          : `<div class="browse-card-placeholder"></div>`}
+      </div>
+      <h3 class="browse-card-name">${escapeHtml(card.name)}</h3>
+      <p class="browse-card-counter">${idx + 1} of ${total}</p>
+      <div class="browse-nav">
+        <button class="browse-nav-btn secondary" id="browse-prev" aria-label="Previous card" ${idx === 0 ? "disabled" : ""}>&#8592;</button>
+        <div class="browse-nav-track">
+          <div class="browse-nav-fill" style="width:${Math.round(((idx + 1) / total) * 100)}%"></div>
+        </div>
+        <button class="browse-nav-btn secondary" id="browse-next" aria-label="Next card" ${idx === total - 1 ? "disabled" : ""}>&#8594;</button>
+      </div>
+    </div>
+  ` : "";
+
+  return `
+    <section class="panel">
+      ${renderSectionHeader("Browse Cards")}
+      <p class="home-step-eyebrow" style="margin-bottom:0.6rem">Choose a deck</p>
+      <div class="deck-tiles" role="group" aria-label="Deck selection">${deckTiles}</div>
+      ${viewer}
+    </section>
+  `;
+}
+
+let browseKeyHandler = null;
+
+function bindBrowse() {
+  const deck = deckById(appState.browse.deckId);
+  const total = deck?.cards?.length || 0;
+
+  const go = (delta) => {
+    const next = Math.max(0, Math.min(appState.browse.cardIndex + delta, total - 1));
+    if (next === appState.browse.cardIndex) return;
+    appState.browse.cardIndex = next;
+    renderCurrentRoute(true);
+  };
+
+  document.querySelectorAll("[data-browse-deck]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const deckId = el.getAttribute("data-browse-deck");
+      if (!deckId) return;
+      appState.browse.deckId = deckId;
+      appState.browse.cardIndex = 0;
+      renderCurrentRoute(true);
+    });
+  });
+
+  document.getElementById("browse-prev")?.addEventListener("click", () => go(-1));
+  document.getElementById("browse-next")?.addEventListener("click", () => go(1));
+
+  if (browseKeyHandler) document.removeEventListener("keydown", browseKeyHandler);
+  browseKeyHandler = (e) => {
+    if (parseRoute(window.location.pathname).name !== "browse") return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); go(-1); }
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); go(1); }
+  };
+  document.addEventListener("keydown", browseKeyHandler);
 }
 
 function drawCards(deckId, count) {
