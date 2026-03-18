@@ -1256,3 +1256,72 @@ button.journal-delete img {
   object-fit: contain;
   display: block;
 }
+
+/* ── Reading Detail ── */
+
+.reading-detail-panel {
+  padding: 1.4rem 1.3rem 1.2rem;
+}
+
+.reading-detail-meta {
+  margin: 0 0 0.65rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.reading-detail-question {
+  font-family: "Fraunces", "Georgia", serif;
+  font-size: clamp(1.45rem, 3.5vw, 2rem);
+  font-weight: 700;
+  margin: 0 0 1.2rem;
+  line-height: 1.2;
+  color: #341f18;
+}
+
+.reading-detail-cards {
+  margin-top: 0;
+  margin-bottom: 1.2rem;
+}
+
+.reading-card-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.reading-card-image {
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(65, 32, 12, 0.18);
+}
+
+.reading-card-placeholder {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.reading-card-name {
+  font-size: clamp(0.62rem, 1.4vw, 0.85rem);
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.2;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.reading-detail-interpretation {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+  margin-bottom: 1rem;
+}
+
+.reading-detail-interpretation p {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.75;
+  color: var(--text);
+}

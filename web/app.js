@@ -807,16 +807,28 @@ function renderReading(readingId) {
   const reading = appState.readings.find((r) => r.id === readingId);
   if (!reading) return "<section class='panel'><h2>Reading not found</h2></section>";
 
+  const n = reading.cards.length;
+  const deckName = escapeHtml(reading.deckLabel || deckLabel(reading.deckId));
+  const date = new Date(reading.createdAt).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const time = new Date(reading.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const cardSlots = reading.cards.map((card) => `
+    <div class="reading-card-slot">
+      ${card.imagePath
+        ? `<img class="card-image reading-card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" loading="lazy" />`
+        : `<div class="reading-card-placeholder"></div>`}
+      <span class="reading-card-name">${escapeHtml(card.name)}</span>
+    </div>
+  `).join("");
+  const interpretation = (reading.interpretation || "").trim();
+
   return `
-    <section class="panel">
-      ${renderSectionHeader("Reading Detail", "Review and share this saved reading.")}
-      <ul class="content-list">
-        <li><strong>Date:</strong> ${new Date(reading.createdAt).toLocaleString()}</li>
-        <li><strong>Question:</strong> ${escapeHtml(reading.question)}</li>
-        <li><strong>Deck:</strong> ${escapeHtml(reading.deckLabel || deckLabel(reading.deckId))}</li>
-        <li><strong>Cards:</strong> ${reading.cards.map((c) => escapeHtml(c.name)).join(", ")}</li>
-        <li><strong>Interpretation:</strong> ${escapeHtml(reading.interpretation || "(none)")}</li>
-      </ul>
+    <section class="panel reading-detail-panel">
+      <p class="reading-detail-meta">${date} · ${time} · ${deckName} · ${n} card${n !== 1 ? "s" : ""}</p>
+      <h2 class="reading-detail-question">${escapeHtml(reading.question)}</h2>
+      <div class="reading-detail-cards cards" style="--draw-card-count:${Math.max(n, 1)}">${cardSlots}</div>
+      ${interpretation
+        ? `<div class="reading-detail-interpretation"><p>${escapeHtml(interpretation).replace(/\n/g, "<br>")}</p></div>`
+        : ""}
       <div class="button-row">
         <button id="share-reading" class="secondary">Share Reading</button>
       </div>
