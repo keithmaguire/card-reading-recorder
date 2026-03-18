@@ -368,6 +368,10 @@ function syncHeaderNavigation() {
   });
 }
 
+function renderBackButton(href) {
+  return `<button class="back-btn" data-back="${escapeHtml(href)}" type="button" aria-label="Go back">&#8592; Back</button>`;
+}
+
 function renderSectionHeader(title, subtitle = "") {
   return `
     <header class="section-header">
@@ -437,6 +441,7 @@ function renderNew() {
 
   return `
     <section class="panel">
+      ${renderBackButton("/")}
       ${renderSectionHeader("New Reading")}
 
       <div class="home-step" id="home-step-question">
@@ -562,6 +567,10 @@ function bindNew() {
   });
 
   document.getElementById("start-draw")?.addEventListener("click", startDraw);
+
+  document.querySelector(".back-btn")?.addEventListener("click", () => {
+    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
+  });
 }
 
 function renderBrowse() {
@@ -604,6 +613,7 @@ function renderBrowse() {
 
   return `
     <section class="panel">
+      ${renderBackButton("/")}
       ${renderSectionHeader("Browse Cards")}
       <p class="home-step-eyebrow" style="margin-bottom:0.6rem">Choose a deck</p>
       <div class="deck-tiles" role="group" aria-label="Deck selection">${deckTiles}</div>
@@ -637,6 +647,31 @@ function bindBrowse() {
 
   document.getElementById("browse-prev")?.addEventListener("click", () => go(-1));
   document.getElementById("browse-next")?.addEventListener("click", () => go(1));
+
+  const browseViewer = document.getElementById("browse-viewer");
+  if (browseViewer) {
+    let browseSwipeStartX = 0;
+    let browseSwipeActive = false;
+    browseViewer.addEventListener("pointerdown", (e) => {
+      browseSwipeStartX = e.clientX;
+      browseSwipeActive = true;
+    });
+    browseViewer.addEventListener("pointerup", (e) => {
+      if (!browseSwipeActive) return;
+      browseSwipeActive = false;
+      const dx = e.clientX - browseSwipeStartX;
+      if (Math.abs(dx) > 40) {
+        go(dx > 0 ? -1 : 1);
+      }
+    });
+    browseViewer.addEventListener("pointercancel", () => {
+      browseSwipeActive = false;
+    });
+  }
+
+  document.querySelector(".back-btn")?.addEventListener("click", () => {
+    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
+  });
 
   if (browseKeyHandler) document.removeEventListener("keydown", browseKeyHandler);
   browseKeyHandler = (e) => {
@@ -692,6 +727,7 @@ function renderDraw() {
 
   return `
     <section class="panel">
+      ${renderBackButton("/new")}
       ${renderSectionHeader(appState.draft.question || "Draw Cards")}
       <div class="cards" style="--draw-card-count:${Math.max(appState.draft.drawnCards.length, 1)}">${slots}</div>
       <div class="button-row">
@@ -769,6 +805,10 @@ function bindDraw() {
     appState.readings.unshift(reading);
     storage.saveReadings(appState.readings);
     navigate(`/reading/${id}`);
+  });
+
+  document.querySelector(".back-btn")?.addEventListener("click", () => {
+    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
   });
 
   bindCardZoomOverlay();
@@ -952,6 +992,7 @@ function renderReading(readingId) {
 
   return `
     <section class="panel reading-detail-panel">
+      ${renderBackButton("/history")}
       <p class="reading-detail-meta">${date} · ${time} · ${deckName} · ${n} card${n !== 1 ? "s" : ""}</p>
       <h2 class="reading-detail-question">${escapeHtml(reading.question)}</h2>
       <div class="reading-detail-cards cards" style="--draw-card-count:${Math.max(n, 1)}">${cardSlots}</div>
@@ -971,6 +1012,10 @@ function bindReading() {
     const reading = appState.readings.find((r) => r.id === route.readingId);
     if (!reading) return;
     openShareSheet({ kind: "reading", reading });
+  });
+
+  document.querySelector(".back-btn")?.addEventListener("click", () => {
+    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
   });
 }
 
@@ -1026,6 +1071,7 @@ function renderHistory() {
 
   return `
     <section class="panel">
+      ${renderBackButton("/")}
       ${renderSectionHeader("History", "Find and revisit previous readings.")}
       <div class="form-grid">
         <label>Search
@@ -1041,6 +1087,10 @@ function renderHistory() {
 }
 
 function bindHistory() {
+  document.querySelector(".back-btn")?.addEventListener("click", () => {
+    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
+  });
+
   document.getElementById("history-search")?.addEventListener("input", (e) => {
     appState.historyFilter.search = e.target.value;
     renderCurrentRoute(true);
@@ -1078,6 +1128,7 @@ function renderSettings() {
 
   return `
     <section class="panel">
+      ${renderBackButton("/")}
       ${renderSectionHeader("Settings & Decks", "Choose defaults and manage offline deck assets.")}
       <div class="form-grid">
         <label>Default Deck
@@ -1130,6 +1181,10 @@ function renderSettings() {
 }
 
 function bindSettings() {
+  document.querySelector(".back-btn")?.addEventListener("click", () => {
+    navigate(document.querySelector(".back-btn").getAttribute("data-back"));
+  });
+
   document.getElementById("save-defaults")?.addEventListener("click", () => {
     appState.defaults = {
       deckId: document.getElementById("default-deck").value,
