@@ -14,6 +14,10 @@ import {
   sanitizeFilename,
   slugify,
 } from "/app-core.js";
+import {
+  renderCardGrid,
+  renderDeckTile,
+} from "/app-ui.js";
 
 const DECK_CACHE_STORE = "card_reader_cached_decks";
 const DECK_CACHE_NAME = "deck-assets-v1";
@@ -73,6 +77,8 @@ const appState = {
   browse: {
     deckId: "",
     cardIndex: 0,
+    stage: "select",
+    focusedCardIndex: null,
   },
   cachedDeckIds: new Set(),
   deckCacheStatus: {},
@@ -346,26 +352,52 @@ function renderSectionHeader(title, subtitle = "") {
   `;
 }
 
+function renderPagePanel({ backHref, title, subtitle = "", panelClass = "", body = "" }) {
+  const classes = ["panel", panelClass].filter(Boolean).join(" ");
+  return `
+    <section class="${classes}">
+      ${backHref ? renderBackButton(backHref) : ""}
+      ${renderSectionHeader(title, subtitle)}
+      ${body}
+    </section>
+  `;
+}
+
+function renderMetaLine(items) {
+  const safeItems = items.filter(Boolean).map((item) => `<span class="meta-chip">${escapeHtml(item)}</span>`);
+  if (safeItems.length === 0) return "";
+  return `<div class="meta-row">${safeItems.join("")}</div>`;
+}
+
 function renderHome() {
   const hasReadings = appState.readings.length > 0;
   return `
-    <div class="landing-tiles">
+    <section class="panel landing-panel">
+      ${renderSectionHeader("Home")}
+      <div class="landing-tiles">
       <button class="landing-tile landing-tile--new" id="tile-new">
         <span class="landing-tile-icon" aria-hidden="true">✦</span>
-        <span class="landing-tile-title">New Reading</span>
-        <span class="landing-tile-subtitle">Ask a question and draw your cards</span>
+        <span class="landing-tile-copy">
+          <span class="landing-tile-title">New Reading</span>
+          <span class="landing-tile-subtitle">Ask a question and draw your cards</span>
+        </span>
       </button>
       <button class="landing-tile landing-tile--history${hasReadings ? "" : " landing-tile--dim"}" id="tile-history">
         <span class="landing-tile-icon" aria-hidden="true">◈</span>
-        <span class="landing-tile-title">Review Readings</span>
-        <span class="landing-tile-subtitle">${hasReadings ? `${appState.readings.length} reading${appState.readings.length !== 1 ? "s" : ""} saved` : "No readings yet"}</span>
+        <span class="landing-tile-copy">
+          <span class="landing-tile-title">Review Readings</span>
+          <span class="landing-tile-subtitle">${hasReadings ? `${appState.readings.length} reading${appState.readings.length !== 1 ? "s" : ""} saved` : "No readings yet"}</span>
+        </span>
       </button>
       <button class="landing-tile landing-tile--browse" id="tile-browse">
         <span class="landing-tile-icon" aria-hidden="true">❖</span>
-        <span class="landing-tile-title">Browse Cards</span>
-        <span class="landing-tile-subtitle">Explore your decks card by card</span>
+        <span class="landing-tile-copy">
+          <span class="landing-tile-title">Browse Cards</span>
+          <span class="landing-tile-subtitle">Explore your decks card by card</span>
+        </span>
       </button>
-    </div>
+      </div>
+    </section>
   `;
 }
 
@@ -380,17 +412,10 @@ function renderNew() {
   const hasDeck = Boolean(appState.draft.deckId);
   const hasCount = Boolean(appState.draft.cardCount);
 
-  const deckTiles = appState.decks.map((deck) => {
-    const isSelected = deck.id === appState.draft.deckId;
-    const previewImg = deck.cards[0]?.imagePath || deck.cardback || "";
-    const previewAlt = deck.cards[0]?.name ? escapeHtml(deck.cards[0].name) : "";
-    return `
-      <button class="deck-tile${isSelected ? " selected" : ""}" data-deck-id="${escapeHtml(deck.id)}" type="button" aria-pressed="${isSelected}">
-        ${previewImg ? `<img class="deck-tile-thumb" src="${escapeHtml(previewImg)}" alt="${previewAlt}" loading="lazy" />` : ""}
-        <span class="deck-tile-name">${escapeHtml(deck.label)}</span>
-      </button>
-    `;
-  }).join("");
+  const deckTiles = appState.decks.map((deck) => renderDeckTile(deck, {
+    selected: deck.id === appState.draft.deckId,
+    dataAttribute: "data-deck-id",
+  })).join("");
 
   const countButtons = [1, 2, 3, 4, 5, 6, 7].map((n) => {
     const isSelected = n === appState.draft.cardCount;
@@ -401,11 +426,10 @@ function renderNew() {
   const showCount = hasQuestion && hasDeck;
   const showDraw = hasQuestion && hasDeck && hasCount;
 
-  return `
-    <section class="panel">
-      ${renderBackButton("/")}
-      ${renderSectionHeader("New Reading")}
-
+  return renderPagePanel({
+    backHref: "/",
+    title: "New Reading",
+    body: `
       <div class="home-step" id="home-step-question">
         <label class="home-question-label">
           <textarea id="question" rows="2" placeholder="${escapeHtml(QUESTION_PLACEHOLDER)}">${escapeHtml(appState.draft.question)}</textarea>
@@ -427,8 +451,8 @@ function renderNew() {
           <button id="start-draw">Draw cards</button>
         </div>
       </div>
-    </section>
-  `;
+    `,
+  });
 }
 
 function showHomeStep(stepId) {
@@ -533,52 +557,72 @@ function bindNew() {
 }
 
 function renderBrowse() {
-  const deckTiles = appState.decks.map((deck) => {
-    const isSelected = deck.id === appState.browse.deckId;
-    const previewImg = deck.cards[0]?.imagePath || deck.cardback || "";
-    const previewAlt = deck.cards[0]?.name ? escapeHtml(deck.cards[0].name) : "";
-    return `
-      <button class="deck-tile${isSelected ? " selected" : ""}" data-browse-deck="${escapeHtml(deck.id)}" type="button" aria-pressed="${isSelected}">
-        ${previewImg ? `<img class="deck-tile-thumb" src="${escapeHtml(previewImg)}" alt="${previewAlt}" loading="lazy" />` : ""}
-        <span class="deck-tile-name">${escapeHtml(deck.label)}</span>
-      </button>
-    `;
-  }).join("");
+  const browseBackHref = appState.browse.stage === "spread" ? APP_ROUTES.BROWSE : "/";
+  if (appState.browse.stage === "spread" && !appState.browse.deckId) {
+    appState.browse.stage = "select";
+  }
+
+  if (appState.browse.stage !== "spread") {
+    const deckTiles = appState.decks.map((deck) => renderDeckTile(deck, {
+      selected: deck.id === appState.browse.deckId,
+      dataAttribute: "data-browse-deck",
+    })).join("");
+
+    return renderPagePanel({
+      backHref: browseBackHref,
+      title: "Browse Cards",
+      body: `
+        <p class="home-step-eyebrow" style="margin-bottom:0.6rem">Choose a deck</p>
+        <div class="deck-tiles deck-tiles--browse" role="group" aria-label="Deck selection">${deckTiles}</div>
+      `,
+    });
+  }
+
+  const deckTiles = appState.decks.map((deck) => renderDeckTile(deck, {
+    selected: deck.id === appState.browse.deckId,
+    dataAttribute: "data-browse-deck",
+  })).join("");
 
   const deck = deckById(appState.browse.deckId);
   const cards = deck?.cards || [];
   const total = cards.length;
-  const idx = Math.max(0, Math.min(appState.browse.cardIndex, total - 1));
+  const idx = Math.max(0, Math.min(appState.browse.focusedCardIndex ?? appState.browse.cardIndex, total - 1));
   const card = cards[idx];
 
-  const viewer = card ? `
-    <div class="browse-viewer" id="browse-viewer">
-      <div class="browse-card-wrap">
-        ${card.imagePath
-          ? `<img class="browse-card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" />`
-          : `<div class="browse-card-placeholder"></div>`}
-      </div>
-      <h3 class="browse-card-name">${escapeHtml(card.name)}</h3>
-      <p class="browse-card-counter">${idx + 1} of ${total}</p>
-      <div class="browse-nav">
-        <button class="browse-nav-btn secondary" id="browse-prev" aria-label="Previous card" ${idx === 0 ? "disabled" : ""}>&#8592;</button>
-        <div class="browse-nav-track">
-          <div class="browse-nav-fill" style="width:${Math.round(((idx + 1) / total) * 100)}%"></div>
+  return renderPagePanel({
+    backHref: browseBackHref,
+    title: "Browse Cards",
+    body: `
+      <div class="browse-stage-header">
+        <div>
+          <p class="home-step-eyebrow">Deck</p>
+          ${renderMetaLine([deck.label, `${total} cards`])}
         </div>
-        <button class="browse-nav-btn secondary" id="browse-next" aria-label="Next card" ${idx === total - 1 ? "disabled" : ""}>&#8594;</button>
+        <button class="secondary" type="button" id="browse-change-deck">Change deck</button>
       </div>
-    </div>
-  ` : "";
+      <div class="browse-spread-wrap">
+        ${renderCardGrid(cards, {
+          deckCardback: deck.cardback,
+          forceFaceUp: true,
+          interactiveFaceUp: true,
+          interactiveAttribute: "data-browse-card",
+          gridClass: "browse-spread",
+          emptyLabel: "No cards in this deck",
+        })}
+      </div>
+      ${appState.browse.focusedCardIndex !== null && card ? renderBrowseFocusOverlay(deck, card, idx, total) : ""}
+    `,
+  });
+}
 
-  return `
-    <section class="panel">
-      ${renderBackButton("/")}
-      ${renderSectionHeader("Browse Cards")}
-      <p class="home-step-eyebrow" style="margin-bottom:0.6rem">Choose a deck</p>
-      <div class="deck-tiles" role="group" aria-label="Deck selection">${deckTiles}</div>
-      ${viewer}
-    </section>
-  `;
+function renderBrowseFocusOverlay(deck, card, idx, total) {
+  return renderCardViewerOverlay({
+    card,
+    deckCardback: deck.cardback,
+    isRevealed: true,
+    countLabel: `${idx + 1} of ${total}`,
+    captionPrefix: deck.label,
+  });
 }
 
 let browseKeyHandler = null;
@@ -588,9 +632,11 @@ function bindBrowse() {
   const total = deck?.cards?.length || 0;
 
   const go = (delta) => {
-    const next = Math.max(0, Math.min(appState.browse.cardIndex + delta, total - 1));
-    if (next === appState.browse.cardIndex) return;
+    const current = appState.browse.focusedCardIndex ?? appState.browse.cardIndex;
+    const next = Math.max(0, Math.min(current + delta, total - 1));
+    if (next === current) return;
     appState.browse.cardIndex = next;
+    appState.browse.focusedCardIndex = next;
     renderCurrentRoute(true);
   };
 
@@ -600,39 +646,59 @@ function bindBrowse() {
       if (!deckId) return;
       appState.browse.deckId = deckId;
       appState.browse.cardIndex = 0;
+      appState.browse.focusedCardIndex = null;
+      appState.browse.stage = "spread";
       renderCurrentRoute(true);
     });
   });
 
-  document.getElementById("browse-prev")?.addEventListener("click", () => go(-1));
-  document.getElementById("browse-next")?.addEventListener("click", () => go(1));
+  document.getElementById("browse-change-deck")?.addEventListener("click", () => {
+    appState.browse.stage = "select";
+    appState.browse.focusedCardIndex = null;
+    renderCurrentRoute(true);
+  });
 
-  const browseViewer = document.getElementById("browse-viewer");
-  if (browseViewer) {
-    let browseSwipeStartX = 0;
-    let browseSwipeActive = false;
-    browseViewer.addEventListener("pointerdown", (e) => {
-      browseSwipeStartX = e.clientX;
-      browseSwipeActive = true;
+  document.querySelectorAll("[data-browse-card]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const idx = Number(el.getAttribute("data-browse-card"));
+      if (!Number.isFinite(idx)) return;
+      appState.browse.cardIndex = idx;
+      appState.browse.focusedCardIndex = idx;
+      renderCurrentRoute(true);
     });
-    browseViewer.addEventListener("pointerup", (e) => {
-      if (!browseSwipeActive) return;
-      browseSwipeActive = false;
-      const dx = e.clientX - browseSwipeStartX;
-      if (Math.abs(dx) > 40) {
-        go(dx > 0 ? -1 : 1);
-      }
-    });
-    browseViewer.addEventListener("pointercancel", () => {
-      browseSwipeActive = false;
+  });
+
+  if (appState.browse.focusedCardIndex !== null) {
+    bindCardViewerOverlay({
+      onClose: () => {
+        appState.browse.focusedCardIndex = null;
+        renderCurrentRoute(true);
+      },
+      onShift: go,
     });
   }
 
-  bindBackButton();
+  if (appState.browse.stage === "spread") {
+    document.querySelector(".back-btn")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      appState.browse.stage = "select";
+      appState.browse.focusedCardIndex = null;
+      renderCurrentRoute(true);
+    });
+  } else {
+    bindBackButton();
+  }
 
   if (browseKeyHandler) document.removeEventListener("keydown", browseKeyHandler);
   browseKeyHandler = (e) => {
     if (parseRoute(window.location.pathname).name !== "browse") return;
+    if (e.key === "Escape" && appState.browse.focusedCardIndex !== null) {
+      e.preventDefault();
+      appState.browse.focusedCardIndex = null;
+      renderCurrentRoute(true);
+      return;
+    }
+    if (appState.browse.focusedCardIndex === null) return;
     if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); go(-1); }
     if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); go(1); }
   };
@@ -665,28 +731,19 @@ function renderDraw() {
     appState.draft.zoomedCardIndex = null;
   }
 
-  const slots = appState.draft.drawnCards.map((card, idx) => {
-    const isRevealed = Boolean(appState.draft.revealed[idx]);
-    return `
-      <button class="card-slot secondary${isRevealed ? " revealed" : ""}" data-reveal="${idx}">
-        <div class="card-inner">
-          <div class="card-face card-face-back">
-            ${deck.cardback ? `<img class="card-image" src="${escapeHtml(deck.cardback)}" alt="Card back" loading="lazy" />` : "<span>Face Down</span>"}
-          </div>
-          <div class="card-face card-face-front">
-            ${card.imagePath ? `<img class="card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" loading="lazy" />` : ""}
-            <span>${escapeHtml(card.name)}</span>
-          </div>
-        </div>
-      </button>
-    `;
-  }).join("");
-
-  return `
-    <section class="panel">
-      ${renderBackButton("/new")}
-      ${renderSectionHeader(appState.draft.question || "Draw Cards")}
-      <div class="cards draw-cards" style="--draw-card-count:${Math.max(appState.draft.drawnCards.length, 1)}">${slots}</div>
+  return `${renderPagePanel({
+    backHref: "/new",
+    title: appState.draft.question || "Draw Cards",
+    panelClass: "draw-panel",
+    body: `
+      ${renderMetaLine([deck.label, `${appState.draft.drawnCards.length} card${appState.draft.drawnCards.length !== 1 ? "s" : ""}`])}
+      ${renderCardGrid(appState.draft.drawnCards, {
+        deckCardback: deck.cardback,
+        revealedMap: appState.draft.revealed,
+        interactiveAttribute: "data-reveal",
+        gridClass: "draw-cards",
+        emptyLabel: "Draw a spread to begin",
+      })}
       <div class="button-row">
         <button id="reveal-all" class="secondary">Reveal All</button>
         ${appState.draft.stage === "draw"
@@ -703,9 +760,9 @@ function renderDraw() {
       </div>
       ${appState.network === "offline" ? "<p class='muted'>Saving stays local while offline. Message and email sharing still need internet.</p>" : ""}
       ` : ""}
-    </section>
-    ${renderCardZoomOverlay()}
-  `;
+    `,
+  })}
+    ${renderCardZoomOverlay()}`;
 }
 
 function bindDraw() {
@@ -769,20 +826,37 @@ function renderCardZoomOverlay() {
   const countLabel = `${idx + 1} of ${total}`;
   const faceDownLabel = "Face down - click to turn over";
 
+  return renderCardViewerOverlay({
+    card,
+    deckCardback: deck.cardback,
+    isRevealed,
+    countLabel,
+    faceDownLabel,
+  });
+}
+
+function renderCardViewerOverlay({
+  card,
+  deckCardback = "",
+  isRevealed,
+  countLabel,
+  faceDownLabel = "Face down - click to turn over",
+  captionPrefix = "",
+}) {
   return `
-    <div class="card-zoom-backdrop" id="card-zoom-backdrop" role="dialog" aria-modal="true" aria-label="Card zoom view">
-      <div class="card-zoom-stage" id="card-zoom-stage">
-        <figure class="card-zoom-figure" id="card-zoom-figure">
+    <div class="card-zoom-backdrop" id="card-viewer-backdrop" role="dialog" aria-modal="true" aria-label="Card viewer">
+      <div class="card-zoom-stage" id="card-viewer-stage">
+        <figure class="card-zoom-figure" id="card-viewer-figure">
           ${isRevealed
-      ? `${card.imagePath ? `<img class="card-zoom-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" />` : "<div class='card-zoom-placeholder'>Revealed card</div>"}`
-      : `
-              <button class="card-zoom-flip" id="card-zoom-flip" type="button" aria-label="Turn card over">
-                ${deck.cardback ? `<img class="card-zoom-image" src="${escapeHtml(deck.cardback)}" alt="Card back" />` : "<div class='card-zoom-placeholder'>Face Down</div>"}
+            ? `${card.imagePath ? `<img class="card-zoom-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" />` : "<div class='card-zoom-placeholder'>Revealed card</div>"}`
+            : `
+              <button class="card-zoom-flip" id="card-viewer-flip" type="button" aria-label="Turn card over">
+                ${deckCardback ? `<img class="card-zoom-image" src="${escapeHtml(deckCardback)}" alt="Card back" />` : "<div class='card-zoom-placeholder'>Face Down</div>"}
               </button>
             `}
           <figcaption class="card-zoom-caption">
             ${isRevealed ? `<p class="zoom-card-name">${escapeHtml(card.name)}</p>` : `<strong>${faceDownLabel}</strong>`}
-            <span class="muted">${countLabel} · Swipe left/right or use arrow keys · Swipe up/down or press Escape to close</span>
+            <span class="muted">${[captionPrefix, countLabel, "Swipe left/right or use arrow keys", "Swipe up/down or press Escape to close"].filter(Boolean).join(" · ")}</span>
           </figcaption>
         </figure>
       </div>
@@ -824,22 +898,32 @@ function animateCardsEntrance() {
 }
 
 function bindCardZoomOverlay() {
-  const backdrop = document.getElementById("card-zoom-backdrop");
-  const figure = document.getElementById("card-zoom-figure");
+  bindCardViewerOverlay({
+    onFlip: () => {
+      const idx = appState.draft.zoomedCardIndex;
+      if (idx === null) return;
+      appState.draft.revealed[idx] = true;
+      renderCurrentRoute(true);
+    },
+    onClose: closeCardZoom,
+    onShift: shiftZoomedCard,
+  });
+}
+
+function bindCardViewerOverlay({ onFlip, onClose, onShift }) {
+  const backdrop = document.getElementById("card-viewer-backdrop");
+  const figure = document.getElementById("card-viewer-figure");
   if (!backdrop || !figure) return;
 
-  document.getElementById("card-zoom-flip")?.addEventListener("click", (event) => {
+  document.getElementById("card-viewer-flip")?.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    const idx = appState.draft.zoomedCardIndex;
-    if (idx === null) return;
-    appState.draft.revealed[idx] = true;
-    renderCurrentRoute(true);
+    onFlip?.();
   });
 
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop) {
-      closeCardZoom();
+      onClose();
     }
   });
 
@@ -863,10 +947,10 @@ function bindCardZoomOverlay() {
 
     if (absX < minSwipeDistance && absY < minSwipeDistance) return;
     if (absX > absY) {
-      shiftZoomedCard(dx < 0 ? 1 : -1);
+      onShift(dx < 0 ? 1 : -1);
       return;
     }
-    closeCardZoom();
+    onClose();
   }
 
   figure.addEventListener("touchstart", (event) => {
@@ -925,35 +1009,27 @@ function renderReading(readingId) {
   const deckName = escapeHtml(reading.deckLabel || deckLabel(reading.deckId));
   const date = new Date(reading.createdAt).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const time = new Date(reading.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  const cardSlots = reading.cards.map((card) => `
-    <div class="card-slot revealed">
-      <div class="card-inner">
-        <div class="card-face card-face-back">
-          ${deck?.cardback ? `<img class="card-image" src="${escapeHtml(deck.cardback)}" alt="Card back" loading="lazy" />` : ""}
-        </div>
-        <div class="card-face card-face-front">
-          ${card.imagePath ? `<img class="card-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" loading="lazy" />` : ""}
-          <span>${escapeHtml(card.name)}</span>
-        </div>
-      </div>
-    </div>
-  `).join("");
   const interpretation = (reading.interpretation || "").trim();
 
-  return `
-    <section class="panel reading-detail-panel">
-      ${renderBackButton("/history")}
-      <p class="reading-detail-meta">${date} · ${time} · ${deckName} · ${n} card${n !== 1 ? "s" : ""}</p>
-      <h2 class="reading-detail-question">${escapeHtml(reading.question)}</h2>
-      <div class="reading-detail-cards cards" style="--draw-card-count:${Math.max(n, 1)}">${cardSlots}</div>
+  return renderPagePanel({
+    backHref: "/history",
+    title: reading.question,
+    panelClass: "reading-detail-panel",
+    body: `
+      ${renderMetaLine([date, time, deckName, `${n} card${n !== 1 ? "s" : ""}`])}
+      ${renderCardGrid(reading.cards, {
+        deckCardback: deck?.cardback || "",
+        forceFaceUp: true,
+        gridClass: "reading-detail-cards",
+      })}
       ${interpretation
         ? `<div class="reading-detail-interpretation"><p>${escapeHtml(interpretation).replace(/\n/g, "<br>")}</p></div>`
         : ""}
       <div class="button-row">
         <button id="share-reading" class="secondary">Share Reading</button>
       </div>
-    </section>
-  `;
+    `,
+  });
 }
 
 function bindReading() {
@@ -1017,10 +1093,11 @@ function renderHistory() {
     }).join("")
     : "<li class='muted'>No readings match this filter.</li>";
 
-  return `
-    <section class="panel">
-      ${renderBackButton("/")}
-      ${renderSectionHeader("History", "Find and revisit previous readings.")}
+  return renderPagePanel({
+    backHref: "/",
+    title: "History",
+    panelClass: "history-panel",
+    body: `
       <div class="form-grid">
         <label>Search
           <input id="history-search" type="text" value="${escapeHtml(appState.historyFilter.search)}" placeholder="Search question or interpretation" />
@@ -1030,8 +1107,8 @@ function renderHistory() {
         </label>
       </div>
       <ul class="reading-journal-list">${list}</ul>
-    </section>
-  `;
+    `,
+  });
 }
 
 function bindHistory() {
@@ -1072,10 +1149,11 @@ function renderSettings() {
     return `<li>${escapeHtml(deck.label)}: <span class="pill">${escapeHtml(status)}</span></li>`;
   }).join("");
 
-  return `
-    <section class="panel">
-      ${renderBackButton("/")}
-      ${renderSectionHeader("Settings & Decks", "Choose defaults and manage offline deck assets.")}
+  return renderPagePanel({
+    backHref: "/",
+    title: "Settings & Decks",
+    panelClass: "settings-panel",
+    body: `
       <div class="form-grid">
         <label>Default Deck
           <select id="default-deck">${appState.decks.map((d) => `<option value="${d.id}" ${d.id === appState.defaults.deckId ? "selected" : ""}>${escapeHtml(d.label)}</option>`).join("")}</select>
@@ -1122,8 +1200,8 @@ function renderSettings() {
       </div>
       <p><strong>Deck cache status</strong></p>
       <ul class="content-list">${cacheRows}</ul>
-    </section>
-  `;
+    `,
+  });
 }
 
 function bindSettings() {
