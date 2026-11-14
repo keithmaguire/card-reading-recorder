@@ -158,6 +158,21 @@ sudo certbot --nginx -d your-domain.example
 
 PWA install/share APIs work best under HTTPS.
 
+## Share Previews
+
+The share sheet offers Message, Email, Text, and JSON previews. Each preview uses
+the same prepared content as its share or download action, including the email
+subject and HTML body. Message previews show the image attachments supported by
+your browser, or indicate text-only sharing. The receiving app may format or
+handle shared content differently.
+
+## Tests
+
+```bash
+npm test
+go test ./...
+```
+
 ## Notes
 
 - App data is stored in browser local storage on each device.

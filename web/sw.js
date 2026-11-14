@@ -1,4 +1,4 @@
-const APP_CACHE = "app-shell-v1";
+const APP_CACHE = "app-shell-v3";
 const DECK_CACHE = "deck-assets-v1";
 
 const SHELL_FILES = [
@@ -6,9 +6,16 @@ const SHELL_FILES = [
   "/index.html",
   "/styles.css",
   "/app.js",
+  "/app-core.js",
+  "/app-ui.js",
+  "/app-share.js",
   "/manifest.webmanifest",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
+  "/icons/home-svgrepo-com.svg",
+  "/icons/history-list-svgrepo-com.svg",
+  "/icons/cogwheel-svgrepo-com.svg",
+  "/icons/cancelled-svgrepo-com.svg",
 ];
 
 self.addEventListener("install", (event) => {

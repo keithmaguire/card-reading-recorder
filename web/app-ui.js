@@ -1,5 +1,78 @@
 import { escapeHtml } from "./app-core.js";
 
+export function computeFittedStripLayout(params = {}) {
+  const {
+    containerWidth = 0,
+    itemCount = 0,
+    maxItemWidth = 0,
+    minItemWidth = 0,
+    maxOverlapRatio = 0.25,
+    maxGap = 0,
+  } = params;
+
+  const widthAvailable = Math.max(0, Number(containerWidth) || 0);
+  const count = Math.max(0, Number(itemCount) || 0);
+  const capWidth = Math.max(0, Number(maxItemWidth) || 0);
+  const floorWidth = Math.max(0, Number(minItemWidth) || 0);
+  const overlapRatio = Math.max(0, Number(maxOverlapRatio) || 0);
+  const gapCap = Math.max(0, Number(maxGap) || 0);
+
+  if (!count || !widthAvailable) {
+    return { itemWidth: 0, overlap: 0, gap: 0 };
+  }
+
+  if (count === 1) {
+    return {
+      itemWidth: roundLayoutValue(Math.min(capWidth || widthAvailable, widthAvailable)),
+      overlap: 0,
+      gap: 0,
+    };
+  }
+
+  const totalAtMaxWidth = capWidth * count;
+  if (totalAtMaxWidth <= widthAvailable) {
+    const extraSpace = widthAvailable - totalAtMaxWidth;
+    return {
+      itemWidth: roundLayoutValue(capWidth),
+      overlap: 0,
+      gap: roundLayoutValue(Math.min(gapCap, extraSpace / (count - 1))),
+    };
+  }
+
+  const overlapNeededAtMaxWidth = (totalAtMaxWidth - widthAvailable) / (count - 1);
+  const maxAllowedOverlap = capWidth * overlapRatio;
+  if (overlapNeededAtMaxWidth <= maxAllowedOverlap) {
+    return {
+      itemWidth: roundLayoutValue(capWidth),
+      overlap: roundLayoutValue(overlapNeededAtMaxWidth),
+      gap: 0,
+    };
+  }
+
+  const fittedWidth = widthAvailable / (count - overlapRatio * (count - 1));
+  const itemWidth = Math.max(floorWidth, fittedWidth);
+  const overlap = itemWidth * overlapRatio;
+  const totalWidth = itemWidth * count - overlap * (count - 1);
+
+  if (totalWidth <= widthAvailable + 0.5) {
+    return {
+      itemWidth: roundLayoutValue(itemWidth),
+      overlap: roundLayoutValue(overlap),
+      gap: 0,
+    };
+  }
+
+  return {
+    itemWidth: roundLayoutValue(fittedWidth),
+    overlap: roundLayoutValue(fittedWidth * overlapRatio),
+    gap: 0,
+  };
+}
+
+function roundLayoutValue(value) {
+  return Math.round(value * 100) / 100;
+}
+
 export function renderDeckTile(deck, options = {}) {
   const {
     selected = false,
@@ -45,6 +118,7 @@ export function renderCardGrid(cards, options = {}) {
     gridClass = "",
     emptyLabel = "No cards",
     interactiveFaceUp = false,
+    showFaceDownInstruction = true,
   } = options;
 
   const count = Math.max(cards.length, 1);
@@ -55,6 +129,7 @@ export function renderCardGrid(cards, options = {}) {
       isRevealed: forceFaceUp || Boolean(revealedMap[idx]),
       interactiveAttribute: interactiveAttribute ? `${interactiveAttribute}="${idx}"` : "",
       asButton: interactiveFaceUp || !forceFaceUp,
+      showFaceDownInstruction,
     })).join("")
     : `<div class="card-slot card-slot--empty"><div class="card-slot-empty">${escapeHtml(emptyLabel)}</div></div>`;
 
@@ -68,6 +143,7 @@ export function renderCardSlot(params) {
     isRevealed = false,
     interactiveAttribute = "",
     asButton = false,
+    showFaceDownInstruction = true,
   } = params;
 
   const tag = asButton ? "button" : "div";
@@ -87,10 +163,11 @@ export function renderCardSlot(params) {
           <div class="card-slot-media">
             ${deckCardback ? `<img class="card-image" src="${escapeHtml(deckCardback)}" alt="Card back" loading="lazy" />` : "<div class='card-slot-placeholder'>Face Down</div>"}
           </div>
+          ${showFaceDownInstruction ? `
           <div class="card-slot-meta">
             <span class="card-slot-index">${faceDownTitle}</span>
             <span class="card-slot-name">${faceDownSubtitle}</span>
-          </div>
+          </div>` : ""}
         </div>
         <div class="card-face card-face-front">
           <div class="card-slot-media">

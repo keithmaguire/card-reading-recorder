@@ -5,7 +5,6 @@ export const APP_ROUTES = {
   BROWSE: "/browse",
   HISTORY: "/history",
   SETTINGS: "/settings",
-  HELP: "/help/install-offline",
 };
 
 export const LEGACY_DECK_DEFS = [
@@ -21,7 +20,7 @@ export const LEGACY_DECK_DEFS = [
     label: "Rider-Waite Deck",
     manifestPath: "/decks/rw-tarot/rw-tarot.json",
     basePath: "/decks/rw-tarot",
-    cardback: "",
+    cardback: "/decks/rw-tarot/cardback.jpg",
   },
 ];
 
@@ -36,10 +35,8 @@ export function parseRoute(pathname) {
   if (pathname === APP_ROUTES.NEW) return { name: "new" };
   if (pathname === APP_ROUTES.DRAW) return { name: "draw" };
   if (pathname === APP_ROUTES.BROWSE) return { name: "browse" };
-  if (pathname === "/interpret") return { name: "legacy-interpret" };
   if (pathname === APP_ROUTES.HISTORY) return { name: "history" };
   if (pathname === APP_ROUTES.SETTINGS) return { name: "settings" };
-  if (pathname === APP_ROUTES.HELP) return { name: "settings" };
 
   const readingMatch = pathname.match(/^\/reading\/([^/]+)$/);
   if (readingMatch) return { name: "reading", readingId: readingMatch[1] };
@@ -155,26 +152,37 @@ export function buildReadingPayload(reading, options = {}) {
   const deckSlug = slugify(resolvedDeckLabel);
   const questionSlug = slugify(reading.question).slice(0, 36) || "untitled";
   const base = `reading-${date}-${deckSlug}-${questionSlug}`;
-  const cardList = reading.cards.map((card) => `- ${card.position}. ${card.name}`).join("\n");
+  const cardList = formatCardList(reading.cards);
+  const interpretationPrefill = buildInterpretationPrefill(reading.cards);
+  const omitCardsSection = asString(reading.interpretation).startsWith(interpretationPrefill);
   const imageList = reading.cards
     .map((card) => `- ${card.position}. ${card.name}: ${absoluteUrl(card.imagePath, origin)}`)
     .join("\n");
-  const textContent = [
+  const textSections = [
     "Question:",
     reading.question,
     "",
     "Deck:",
     resolvedDeckLabel,
-    "",
-    `Cards (${reading.cards.length}):`,
-    cardList,
-    "",
+  ];
+
+  if (!omitCardsSection) {
+    textSections.push(
+      "",
+      `Cards (${reading.cards.length}):`,
+      cardList,
+    );
+  }
+
+  textSections.push(
     "Interpretation:",
     reading.interpretation || "",
     "",
     "Created:",
     reading.createdAt,
-  ].join("\n");
+  );
+
+  const textContent = textSections.join("\n");
 
   return {
     shareTitle: `Reading - ${date} - ${resolvedDeckLabel}`,
@@ -183,12 +191,7 @@ export function buildReadingPayload(reading, options = {}) {
     jsonFilename: `${base}.json`,
     emailFilename: `${base}.eml`,
     textContent,
-    messageTextContent: [
-      textContent,
-      "",
-      "Card Image Links:",
-      imageList || "(none)",
-    ].join("\n"),
+    messageTextContent: textContent,
     jsonContent: JSON.stringify({
       version: "1.0",
       reading,
@@ -200,6 +203,37 @@ export function buildReadingPayload(reading, options = {}) {
     }, null, 2),
     reading,
   };
+}
+
+export function buildInterpretationPrefill(cards = []) {
+  const list = formatCardList(cards);
+  return [
+    `Cards (${Array.isArray(cards) ? cards.length : 0}):`,
+    list || "- (none)",
+    "",
+  ].join("\n");
+}
+
+export function buildInterpretationDraft(cards = [], revealedMap = {}) {
+  const safeCards = Array.isArray(cards) ? cards : [];
+  const list = safeCards.map((card, index) => {
+    const position = Number.isFinite(Number(card?.position)) ? Number(card.position) : index + 1;
+    const revealed = Boolean(revealedMap?.[index]);
+    const name = revealed ? asString(card?.name || `Card ${position}`) : "[Face down]";
+    return `- ${position}. ${name}`;
+  }).join("\n");
+
+  return [
+    `Cards (${safeCards.length}):`,
+    list || "- (none)",
+    "",
+  ].join("\n");
+}
+
+export function formatCardList(cards = []) {
+  return (Array.isArray(cards) ? cards : [])
+    .map((card) => `- ${card.position}. ${card.name}`)
+    .join("\n");
 }
 
 export function buildArchivePayload(readings, selectedIds = [], options = {}) {

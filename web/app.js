@@ -2,6 +2,7 @@ import {
   absoluteUrl,
   APP_ROUTES,
   buildArchivePayload,
+  buildInterpretationDraft,
   buildReadingPayload,
   canStartDraw,
   clampCardCount,
@@ -12,9 +13,10 @@ import {
   normalizeStoredReadings,
   parseRoute,
   sanitizeFilename,
-  slugify,
 } from "/app-core.js";
+import { buildSharePreviewMarkup, createShareContent } from "/app-share.js";
 import {
+  computeFittedStripLayout,
   renderCardGrid,
   renderDeckTile,
 } from "/app-ui.js";
@@ -24,6 +26,7 @@ const DECK_CACHE_NAME = "deck-assets-v1";
 const QUESTION_PLACEHOLDER = "The question for this reading";
 
 let drawEntranceDone = false;
+let responsiveStripFrame = 0;
 
 const storage = {
   loadJSON(key, fallbackValue) {
@@ -65,8 +68,8 @@ const appState = {
     cardCount: 3,
     drawnCards: [],
     revealed: {},
-    stage: "draw",
     interpretationText: "",
+    interpretationDirty: false,
   },
   viewer: {
     kind: null,
@@ -119,6 +122,7 @@ async function bootstrap() {
     appState.network = "offline";
     renderCurrentRoute(true);
   });
+  window.addEventListener("resize", queueResponsiveStripSync);
   window.addEventListener("keydown", handleGlobalKeydown);
   bindHeaderNavigation();
 
@@ -204,7 +208,6 @@ function navigate(path) {
 
 function guardRoute(route) {
   if (route.name === "draw" && !canStartDraw(appState.draft)) return APP_ROUTES.NEW;
-  if (route.name === "legacy-interpret") return APP_ROUTES.DRAW;
   if (route.name === "reading") {
     const exists = appState.readings.some((r) => r.id === route.readingId);
     if (!exists) return APP_ROUTES.HISTORY;
@@ -272,9 +275,10 @@ function renderCurrentRoute(preserveScroll = false) {
       app.innerHTML = "<section class='panel'><h2>Not Found</h2></section>";
   }
   if (preserveScroll) {
-    requestAnimationFrame(() => window.scrollTo({ top: savedScroll, behavior: "instant" }));
+    requestAnimationFrame(() => window.scrollTo(0, savedScroll));
   }
   syncHeaderNavigation();
+  queueResponsiveStripSync();
 }
 
 function networkBadge() {
@@ -329,7 +333,7 @@ function syncHeaderNavigation() {
   const currentPath = window.location.pathname;
   document.querySelectorAll("[data-header-nav]").forEach((el) => {
     const target = el.getAttribute("data-header-nav");
-    const active = target === currentPath || (currentPath === APP_ROUTES.HELP && target === APP_ROUTES.SETTINGS);
+    const active = target === currentPath;
     el.classList.toggle("nav-active", Boolean(active));
   });
 }
@@ -532,8 +536,8 @@ function bindNew() {
     appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
     appState.draft.revealed = {};
     closeSharedViewer(false);
-    appState.draft.stage = "draw";
-    appState.draft.interpretationText = "";
+    appState.draft.interpretationText = buildInterpretationDraft(appState.draft.drawnCards, {});
+    appState.draft.interpretationDirty = false;
     drawEntranceDone = false;
     navigate(APP_ROUTES.DRAW);
   };
@@ -568,6 +572,7 @@ function bindNew() {
     if (event.key !== "Enter") return;
     event.preventDefault();
     appState.draft.question = (questionInput.value || "").trim();
+    questionInput.blur();
     const deckStepHidden = document.getElementById("home-step-deck")?.classList.contains("step-hidden");
     if (deckStepHidden && appState.draft.question.length > 0) {
       updateSteps();
@@ -735,6 +740,8 @@ function drawCards(deckId, count) {
 
 function renderDraw() {
   const deck = deckById(appState.draft.deckId);
+  const revealedCount = Object.values(appState.draft.revealed).filter(Boolean).length;
+  const allRevealed = appState.draft.drawnCards.length > 0 && revealedCount >= appState.draft.drawnCards.length;
   if (appState.viewer.kind === "draw"
     && (appState.viewer.index === null || !appState.draft.revealed[appState.viewer.index])) {
     closeSharedViewer(false);
@@ -752,29 +759,58 @@ function renderDraw() {
         interactiveAttribute: "data-reveal",
         gridClass: "draw-cards",
         emptyLabel: "Draw a spread to begin",
+        showFaceDownInstruction: false,
       })}
+      <p class='draw-reveal-instruction muted'>${allRevealed ? "Tap any card to examine it." : "Tap any card to reveal it."}</p>
       <div class="button-row">
-        <button id="reveal-all" class="secondary">Reveal All</button>
-        ${appState.draft.stage === "draw"
-          ? "<button id='to-interpret'>Start your interpretation</button>"
-          : "<button id='back-to-reveal' class='secondary'>Back</button>"}
+        ${allRevealed ? "" : "<button id='reveal-all' class='secondary'>Reveal All</button>"}
       </div>
-      ${appState.draft.stage === "interpret" ? `
       <hr class="separator">
-      <label>Interpretation
+      <label class="draw-interpretation-label"><span class="draw-interpretation-title">Interpretation</span>
         <textarea id="interpretation">${escapeHtml(appState.draft.interpretationText)}</textarea>
       </label>
       <div class="button-row">
         <button id="save-reading">Save Reading</button>
       </div>
-      ${appState.network === "offline" ? "<p class='muted'>Saving stays local while offline. Message and email sharing still need internet.</p>" : ""}
-      ` : ""}
+      ${appState.network === "offline" ? "<p class='muted'>Saving stays local while offline. Sharing depends on the apps available on your device and may still need a connection.</p>" : ""}
     `,
   })}
     ${renderSharedViewerOverlay()}`;
 }
 
 function bindDraw() {
+  const updateDrawRevealInstruction = () => {
+    const hint = document.querySelector(".draw-reveal-instruction");
+    if (!hint) return;
+    const revealedCount = Object.values(appState.draft.revealed).filter(Boolean).length;
+    const allRevealed = appState.draft.drawnCards.length > 0 && revealedCount >= appState.draft.drawnCards.length;
+    hint.textContent = allRevealed
+      ? "Tap any card to examine it."
+      : "Tap any card to reveal it.";
+  };
+
+  const syncInterpretationDraft = () => {
+    if (appState.draft.interpretationDirty) return;
+    const nextText = buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed);
+    appState.draft.interpretationText = nextText;
+    const field = document.getElementById("interpretation");
+    if (field && field.value !== nextText) {
+      const { selectionStart, selectionEnd } = field;
+      field.value = nextText;
+      if (document.activeElement === field) {
+        field.setSelectionRange(selectionStart, selectionEnd);
+      }
+    }
+  };
+
+  const syncRevealAllButton = () => {
+    const button = document.getElementById("reveal-all");
+    if (!button) return;
+    const revealedCount = Object.values(appState.draft.revealed).filter(Boolean).length;
+    const allRevealed = appState.draft.drawnCards.length > 0 && revealedCount >= appState.draft.drawnCards.length;
+    button.hidden = allRevealed;
+  };
+
   document.querySelectorAll("[data-reveal]").forEach((el) => {
     el.addEventListener("mousedown", (event) => {
       event.preventDefault();
@@ -788,6 +824,9 @@ function bindDraw() {
       }
       appState.draft.revealed[idx] = true;
       el.classList.add("revealed");
+      updateDrawRevealInstruction();
+      syncInterpretationDraft();
+      syncRevealAllButton();
     });
   });
   document.getElementById("reveal-all")?.addEventListener("click", () => {
@@ -797,19 +836,13 @@ function bindDraw() {
     document.querySelectorAll("[data-reveal]").forEach((el) => {
       el.classList.add("revealed");
     });
-  });
-  document.getElementById("to-interpret")?.addEventListener("click", () => {
-    closeSharedViewer(false);
-    appState.draft.stage = "interpret";
-    renderCurrentRoute(true);
-  });
-  document.getElementById("back-to-reveal")?.addEventListener("click", () => {
-    closeSharedViewer(false);
-    appState.draft.stage = "draw";
-    renderCurrentRoute(true);
+    updateDrawRevealInstruction();
+    syncInterpretationDraft();
+    syncRevealAllButton();
   });
   document.getElementById("interpretation")?.addEventListener("input", (e) => {
     appState.draft.interpretationText = e.target.value;
+    appState.draft.interpretationDirty = true;
   });
   document.getElementById("save-reading")?.addEventListener("click", () => {
     const reading = createReadingFromDraft(appState.draft, deckLabel);
@@ -951,6 +984,59 @@ function animateCardsEntrance() {
     el.classList.add("entering");
     el.style.animationDelay = `${i * 80}ms`;
   });
+}
+
+function queueResponsiveStripSync() {
+  if (responsiveStripFrame) {
+    cancelAnimationFrame(responsiveStripFrame);
+  }
+  responsiveStripFrame = requestAnimationFrame(() => {
+    responsiveStripFrame = 0;
+    syncResponsiveStripLayouts();
+  });
+}
+
+function syncResponsiveStripLayouts() {
+  applyResponsiveStripLayout(document.querySelector(".draw-cards"), ".card-slot:not(.card-slot--empty)", {
+    maxItemWidth: 220,
+    minItemWidth: 84,
+    maxOverlapRatio: 0.25,
+    maxGap: 16,
+    widthVar: "--responsive-card-width",
+    overlapVar: "--responsive-card-overlap",
+    gapVar: "--responsive-card-gap",
+  });
+
+  document.querySelectorAll(".journal-thumbs").forEach((container) => {
+    applyResponsiveStripLayout(container, ".journal-thumb", {
+      maxItemWidth: 50,
+      minItemWidth: 34,
+      maxOverlapRatio: 0.25,
+      maxGap: 8,
+      widthVar: "--journal-thumb-size",
+      overlapVar: "--journal-thumb-overlap",
+      gapVar: "--journal-thumb-gap",
+    });
+  });
+}
+
+function applyResponsiveStripLayout(container, itemSelector, options) {
+  if (!container) return;
+  const items = Array.from(container.querySelectorAll(itemSelector));
+  if (items.length === 0) return;
+
+  const layout = computeFittedStripLayout({
+    containerWidth: container.clientWidth,
+    itemCount: items.length,
+    maxItemWidth: options.maxItemWidth,
+    minItemWidth: options.minItemWidth,
+    maxOverlapRatio: options.maxOverlapRatio,
+    maxGap: options.maxGap,
+  });
+
+  container.style.setProperty(options.widthVar, `${layout.itemWidth}px`);
+  container.style.setProperty(options.overlapVar, `${layout.overlap}px`);
+  container.style.setProperty(options.gapVar, `${layout.gap}px`);
 }
 
 function bindSharedViewerOverlay() {
@@ -1151,7 +1237,7 @@ function renderHistory() {
       return `
         <li>
           <div class="reading-journal-card" data-reading-id="${r.id}">
-            ${thumbs ? `<div class="journal-thumbs">${thumbs}</div>` : ""}
+            ${thumbs ? `<div class="journal-thumbs" data-responsive-strip="history">${thumbs}</div>` : ""}
             <h3 class="journal-question">${escapeHtml(r.question)}</h3>
             ${excerpt ? `<p class="journal-excerpt">${escapeHtml(excerpt)}</p>` : ""}
             <div class="journal-meta">
@@ -1272,19 +1358,19 @@ function renderSettings() {
           "<strong>iOS:</strong> Share -> Add to Home Screen",
           "<strong>Android:</strong> Add to Home Screen from browser menu",
           "<strong>Desktop:</strong> Use browser install option",
-          "<strong>Offline:</strong> Existing readings can be saved to file offline; message and email sharing need internet",
+          "<strong>Offline:</strong> Existing readings can be saved to file offline; sharing depends on the apps available on your device and may still need a connection.",
         ])}
         ${renderSettingsChecklist("Add a New Deck", [
-          "Create a folder at <code>web/decks/&lt;deck-id&gt;</code> using lowercase kebab-case for <code>deck-id</code>.",
-          "Add a manifest named exactly <code>&lt;deck-id&gt;.json</code> in that folder.",
-          "Include <code>menuName</code>, <code>description</code>, <code>license</code>, <code>attribution</code>, optional <code>url</code>, and a <code>cards</code> array.",
-          "Each card needs <code>filename</code>, and may also include <code>index</code> and <code>name</code>.",
-          "Place referenced card images in the same deck folder and add <code>cardback.jpg</code>.",
-          "Refresh the app after adding files; decks are discovered automatically.",
+          "<strong>1. Create the folder:</strong> add <code>web/decks/&lt;deck-id&gt;/</code>, using lowercase kebab-case for the deck id.",
+          "<strong>2. Add the manifest:</strong> create <code>web/decks/&lt;deck-id&gt;/&lt;deck-id&gt;.json</code>.",
+          "<strong>3. Fill in the deck details:</strong> include <code>menuName</code>, <code>description</code>, <code>license</code>, <code>attribution</code>, optional <code>url</code>, and a <code>cards</code> array.",
+          "<strong>4. List the cards:</strong> each card entry must include <code>filename</code> and can also include <code>index</code> and <code>name</code>.",
+          "<strong>5. Add the images:</strong> place all referenced card images in that same folder and add a <code>cardback.jpg</code> file.",
+          "<strong>6. Reload the app:</strong> the new deck will be discovered automatically after refresh.",
         ])}
         ${renderSettingsChecklist("Licenses & Attribution", [
           "<strong>Icons:</strong> Industrial Sharp UI Icons by Siemens (MIT License).",
-          "<strong>CBD Tarot de Marseille:</strong> Creative Commons BY-NC-SA 3.0 International. Credit: CBD Tarot de Marseille by Dr. Yoav Ben-Dov, <a href=\"https://www.cbdtarot.com\" target=\"_blank\" rel=\"noopener noreferrer\">www.cbdtarot.com</a>.",
+          "<strong>CBD Tarot de Marseille:</strong> Dr. Yoav Ben-Dov, Creative Commons BY-NC-SA 3.0 International. <a href=\"https://www.cbdtarot.com\" target=\"_blank\" rel=\"noopener noreferrer\">cbdtarot.com</a>.",
           "<strong>Rider-Waite Tarot:</strong> Public Domain. Source: <a href=\"https://sacred-texts.com/tarot/index.htm\" target=\"_blank\" rel=\"noopener noreferrer\">sacred-texts.com/tarot/index.htm</a>.",
         ])}
       </div>
@@ -1347,13 +1433,10 @@ async function clearDeckCache() {
 function openShareSheet(params) {
   const { kind } = params;
   const isArchive = kind === "archive";
-  const disabled = appState.network === "offline";
 
   let body;
 
   if (!isArchive) {
-    const disabledAttr = disabled ? "disabled" : "";
-    const onlinePill = disabled ? "<span class='pill offline'>Online required</span>" : "";
     body = `
       <div class="share-backdrop" id="share-backdrop">
         <section class="share-modal">
@@ -1376,10 +1459,10 @@ function openShareSheet(params) {
             <div class="share-actions">
               <button data-share="save-text">Save as Text</button>
               <button class="secondary" data-share="save-json">Save as JSON</button>
-              <button data-share="message" ${disabledAttr}>Send as Message ${onlinePill}</button>
-              <button data-share="email" ${disabledAttr}>Send as Email ${onlinePill}</button>
+              <button data-share="message">Send as Message</button>
+              <button data-share="email">Send as Email</button>
             </div>
-            ${disabled ? "<p class='muted' style='margin-top:0.5rem;font-size:0.87rem'>Save to File works offline. Message and email sharing need internet.</p>" : ""}
+            <p class='muted' style='margin-top:0.5rem;font-size:0.87rem'>Sharing opens your device's share options. Sending may still depend on the app you choose and your connection.</p>
           </div>
         </section>
       </div>
@@ -1392,7 +1475,6 @@ function openShareSheet(params) {
         </label>
       `).join("");
 
-    const disabledAttr = disabled ? "disabled" : "";
     body = `
       <div class="share-backdrop" id="share-backdrop">
         <section class="share-modal">
@@ -1401,7 +1483,7 @@ function openShareSheet(params) {
             <button class="share-close-btn" data-share="close" type="button" aria-label="Close">&#215;</button>
           </div>
           <p class="muted" style="margin:0">Choose one or more readings, then select how to share.</p>
-          ${disabled ? "<p class='muted' style='margin:0;font-size:0.87rem'>Save to File works offline. Message and email sharing need internet.</p>" : ""}
+          <p class='muted' style='margin:0;font-size:0.87rem'>Sharing opens your device's share options. Sending may still depend on the app you choose and your connection.</p>
           <div class="share-preview-controls" role="tablist" aria-label="Share preview format">
             <button class="secondary preview-mode-btn selected" type="button" data-preview-mode="message">Message</button>
             <button class="secondary preview-mode-btn" type="button" data-preview-mode="email">Email</button>
@@ -1430,14 +1512,14 @@ function openShareSheet(params) {
             </div>
           </div>
           <div class="share-option">
-            <h4>Send as Message ${disabled ? "<span class='pill offline'>Online required</span>" : ""}</h4>
+            <h4>Send as Message</h4>
             <p class="muted">Send using your device's share options</p>
-            <button data-share="message" ${disabledAttr}>Send as Message</button>
+            <button data-share="message">Send as Message</button>
           </div>
           <div class="share-option">
-            <h4>Send as Email ${disabled ? "<span class='pill offline'>Online required</span>" : ""}</h4>
+            <h4>Send as Email</h4>
             <p class="muted">Create an HTML email draft with inline card images</p>
-            <button data-share="email" ${disabledAttr}>Send as Email</button>
+            <button data-share="email">Send as Email</button>
           </div>
         </section>
       </div>
@@ -1449,6 +1531,7 @@ function openShareSheet(params) {
   if (!backdrop) return;
 
   function closeSheet() {
+    ++previewRequest;
     backdrop.remove();
   }
 
@@ -1485,33 +1568,56 @@ function openShareSheet(params) {
 
   let previewMode = "message";
   let previewRequest = 0;
+  const shareOpenedAt = new Date().toISOString();
+  const preparedContents = new Map();
 
-  function buildCurrentPayload() {
-    return isArchive
-      ? buildArchivePayload(appState.readings, getSelectedArchiveIds(), { deckLabelResolver: deckLabel })
+  function currentShareContent() {
+    const selectedIds = isArchive ? getSelectedArchiveIds() : [];
+    const key = JSON.stringify(selectedIds);
+    if (preparedContents.has(key)) return preparedContents.get(key);
+
+    const payload = isArchive
+      ? buildArchivePayload(appState.readings, selectedIds, { deckLabelResolver: deckLabel, nowIso: shareOpenedAt })
       : buildReadingPayload(params.reading, { deckLabelResolver: deckLabel });
+    if (!payload) return null;
+
+    const content = createShareContent(payload, {
+      loadImageDataUrl: fetchImageDataUrl,
+      loadCardImageFile: buildCardImageFile,
+      loadFileDataUrl: blobToDataUrl,
+      canShareFiles: (files) => Boolean(navigator.share && navigator.canShare?.({ files })),
+      deckLabelResolver: deckLabel,
+    });
+    preparedContents.set(key, content);
+    return content;
   }
 
   async function updatePreview(mode = previewMode) {
     previewMode = mode;
-    const frame = document.getElementById("share-preview-frame");
+    const requestId = ++previewRequest;
+    const frame = backdrop.querySelector("#share-preview-frame");
     if (!frame) return;
 
     backdrop.querySelectorAll("[data-preview-mode]").forEach((button) => {
       button.classList.toggle("selected", button.getAttribute("data-preview-mode") === mode);
     });
 
-    const payload = buildCurrentPayload();
-    if (!payload) {
+    const content = currentShareContent();
+    if (!content) {
       frame.innerHTML = `<p class="muted">${isArchive ? "Select at least one reading to preview." : "No reading available to preview."}</p>`;
       return;
     }
 
-    const requestId = ++previewRequest;
     frame.innerHTML = "<p class='muted'>Preparing preview…</p>";
-    const markup = await buildSharePreviewMarkup(mode, payload);
-    if (requestId !== previewRequest) return;
-    frame.innerHTML = markup;
+    try {
+      const markup = await buildSharePreviewMarkup(mode, content);
+      if (requestId !== previewRequest) return;
+      frame.innerHTML = markup;
+    } catch (_) {
+      if (requestId === previewRequest) {
+        frame.innerHTML = "<p class='muted'>Couldn't prepare this preview. Try another format or Save to File.</p>";
+      }
+    }
   }
 
   backdrop.querySelectorAll("[data-preview-mode]").forEach((button) => {
@@ -1530,12 +1636,13 @@ function openShareSheet(params) {
         return;
       }
 
-      const payload = buildCurrentPayload();
-      if (!payload) {
+      const content = currentShareContent();
+      if (!content) {
         alert(isArchive ? "Select at least one reading to share." : "No readings available to share yet.");
         return;
       }
 
+      const { payload } = content;
       if (action === "save-text") {
         downloadFile(payload.textFilename, payload.textContent, "text/plain;charset=utf-8");
         closeSheet();
@@ -1548,11 +1655,11 @@ function openShareSheet(params) {
       }
 
       if (action === "message") {
-        await sendAsMessage(payload.shareTitle, payload.messageTextContent || payload.textContent);
+        await sendAsMessage(content);
         return;
       }
       if (action === "email") {
-        const sent = await sendAsEmail(payload);
+        const sent = await sendAsEmail(content);
         if (sent) {
           closeSheet();
         }
@@ -1561,24 +1668,6 @@ function openShareSheet(params) {
   });
 
   updatePreview(previewMode);
-}
-
-async function buildSharePreviewMarkup(mode, payload) {
-  if (mode === "email") {
-    const html = payload.reading
-      ? await buildReadingEmailHtml(payload.reading)
-      : buildArchiveEmailHtml(payload.textContent, payload.emailSubject);
-    return `<iframe class="share-preview share-preview-email-frame" title="Email preview" sandbox="" srcdoc="${escapeHtml(html)}"></iframe>`;
-  }
-
-  if (mode === "save-json") {
-    return `<pre class="share-preview share-preview-code">${escapeHtml(payload.jsonContent)}</pre>`;
-  }
-
-  const textContent = mode === "message"
-    ? (payload.messageTextContent || payload.textContent)
-    : payload.textContent;
-  return `<pre class="share-preview share-preview-code">${escapeHtml(textContent)}</pre>`;
 }
 
 function downloadFile(filename, content, mimeType) {
@@ -1593,12 +1682,19 @@ function downloadFile(filename, content, mimeType) {
   URL.revokeObjectURL(url);
 }
 
-async function sendAsMessage(title, text) {
+async function sendAsMessage(content) {
   if (!navigator.share) {
     alert("Messaging share is not available on this device. You can Save to File instead.");
     return;
   }
+
   try {
+    const { title, text, files } = await content.getMessage();
+    if (files.length > 0) {
+      await navigator.share({ title, text, files });
+      return;
+    }
+
     await navigator.share({ title, text });
   } catch (error) {
     if (error && error.name === "AbortError") {
@@ -1608,14 +1704,64 @@ async function sendAsMessage(title, text) {
   }
 }
 
-async function sendAsEmail(payload) {
-  if (!payload) return false;
+async function buildCardImageFile(card) {
+  const url = absoluteUrl(card?.imagePath);
+  if (!url) return null;
 
   try {
-    const emailFile = await buildEmailFile(payload);
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    const type = blob.type || guessImageMimeType(card.imagePath);
+    const extension = extensionForMimeType(type, card.imagePath);
+    const baseName = sanitizeFilename(`${String(card.position || "").padStart(2, "0")}-${card.name || "card"}`) || "card";
+    return new File([blob], `${baseName}.${extension}`, { type });
+  } catch (_) {
+    return null;
+  }
+}
+
+function guessImageMimeType(path) {
+  const ext = String(path || "").split(".").pop()?.toLowerCase();
+  switch (ext) {
+    case "png":
+      return "image/png";
+    case "webp":
+      return "image/webp";
+    case "gif":
+      return "image/gif";
+    case "svg":
+      return "image/svg+xml";
+    default:
+      return "image/jpeg";
+  }
+}
+
+function extensionForMimeType(type, path) {
+  switch (type) {
+    case "image/png":
+      return "png";
+    case "image/webp":
+      return "webp";
+    case "image/gif":
+      return "gif";
+    case "image/svg+xml":
+      return "svg";
+    case "image/jpeg":
+    default:
+      return String(path || "").split(".").pop()?.toLowerCase() || "jpg";
+  }
+}
+
+async function sendAsEmail(content) {
+  if (!content) return false;
+
+  try {
+    const email = await content.getEmail();
+    const emailFile = new File([email.eml], email.filename, { type: "message/rfc822" });
     if (navigator.share && navigator.canShare?.({ files: [emailFile] })) {
       await navigator.share({
-        title: payload.emailSubject,
+        title: email.subject,
         text: "Open with an email app to send this HTML reading draft.",
         files: [emailFile],
       });
@@ -1645,66 +1791,6 @@ function downloadBlob(filename, blob, mimeType = blob.type) {
   URL.revokeObjectURL(url);
 }
 
-async function buildEmailFile(payload) {
-  const htmlBody = payload.reading
-    ? await buildReadingEmailHtml(payload.reading)
-    : buildArchiveEmailHtml(payload.textContent, payload.emailSubject);
-  const emlContent = buildEmlDocument(payload.emailSubject, htmlBody, payload.textContent);
-  return new File([emlContent], sanitizeFilename(payload.emailFilename || `${slugify(payload.emailSubject || "reading")}.eml`), {
-    type: "message/rfc822",
-  });
-}
-
-async function buildReadingEmailHtml(reading) {
-  const imageCards = await Promise.all(reading.cards.map(async (card) => ({
-    position: card.position,
-    name: card.name,
-    imageDataUrl: await fetchImageDataUrl(card.imagePath),
-  })));
-
-  const cardMarkup = imageCards.map((card) => `
-    <section style="margin:0 0 24px;">
-      <h3 style="margin:0 0 10px;font:600 18px/1.4 Georgia,serif;color:#2f241d;">${escapeHtml(card.position)}. ${escapeHtml(card.name)}</h3>
-      ${card.imageDataUrl
-    ? `<img src="${card.imageDataUrl}" alt="${escapeHtml(card.name)}" style="display:block;width:100%;max-width:320px;height:auto;border:1px solid #d8c8b3;border-radius:12px;background:#f5efe6;" />`
-    : "<p style='margin:0;color:#6a5648;'>Image unavailable.</p>"}
-    </section>
-  `).join("");
-
-  return `
-    <html>
-      <body style="margin:0;padding:24px;background:#f6f0e7;color:#231812;font:16px/1.6 Georgia,serif;">
-        <article style="max-width:680px;margin:0 auto;background:#fffaf4;border:1px solid #e0d2be;border-radius:18px;padding:24px;">
-          <p style="margin:0 0 16px;font-size:13px;color:#7a6658;">${escapeHtml(reading.createdAt)}</p>
-          <h1 style="margin:0 0 18px;font-size:28px;line-height:1.2;color:#2a1f19;">${escapeHtml(reading.question)}</h1>
-          <p style="margin:0 0 20px;"><strong>Deck:</strong> ${escapeHtml(reading.deckLabel || deckLabel(reading.deckId))}</p>
-          <section style="margin:0 0 22px;">
-            <h2 style="margin:0 0 12px;font-size:20px;color:#2f241d;">Cards</h2>
-            ${cardMarkup}
-          </section>
-          <section>
-            <h2 style="margin:0 0 10px;font-size:20px;color:#2f241d;">Interpretation</h2>
-            <p style="margin:0;white-space:pre-wrap;">${escapeHtml(reading.interpretation || "(none)")}</p>
-          </section>
-        </article>
-      </body>
-    </html>
-  `.trim();
-}
-
-function buildArchiveEmailHtml(textContent, subject) {
-  return `
-    <html>
-      <body style="margin:0;padding:24px;background:#f6f0e7;color:#231812;font:16px/1.6 Georgia,serif;">
-        <article style="max-width:680px;margin:0 auto;background:#fffaf4;border:1px solid #e0d2be;border-radius:18px;padding:24px;">
-          <h1 style="margin:0 0 18px;font-size:28px;line-height:1.2;color:#2a1f19;">${escapeHtml(subject)}</h1>
-          <pre style="margin:0;white-space:pre-wrap;font:15px/1.6 Georgia,serif;">${escapeHtml(textContent)}</pre>
-        </article>
-      </body>
-    </html>
-  `.trim();
-}
-
 async function fetchImageDataUrl(path) {
   const url = absoluteUrl(path);
   if (!url) return "";
@@ -1726,42 +1812,6 @@ function blobToDataUrl(blob) {
     reader.onerror = () => reject(reader.error || new Error("Failed to read blob"));
     reader.readAsDataURL(blob);
   });
-}
-
-function buildEmlDocument(subject, htmlBody, textBody) {
-  const htmlBase64 = encodeBase64Utf8(htmlBody);
-  const textBase64 = encodeBase64Utf8(textBody);
-  return [
-    "MIME-Version: 1.0",
-    `Subject: ${encodeMimeHeader(subject)}`,
-    'Content-Type: multipart/alternative; boundary="card-reader-boundary"',
-    "",
-    "--card-reader-boundary",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-    "",
-    textBase64,
-    "--card-reader-boundary",
-    'Content-Type: text/html; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-    "",
-    htmlBase64,
-    "--card-reader-boundary--",
-    "",
-  ].join("\r\n");
-}
-
-function encodeBase64Utf8(value) {
-  const bytes = new TextEncoder().encode(value);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replace(/(.{76})/g, "$1\r\n");
-}
-
-function encodeMimeHeader(value) {
-  return `=?UTF-8?B?${encodeBase64Utf8(value).replace(/\r?\n/g, "")}?=`;
 }
 
 bootstrap();

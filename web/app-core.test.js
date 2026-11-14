@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import {
   APP_ROUTES,
   buildArchivePayload,
+  buildInterpretationDraft,
+  buildInterpretationPrefill,
   buildReadingPayload,
   canStartDraw,
   clampCardCount,
@@ -101,7 +103,7 @@ test("createReadingFromDraft snapshots the current draft", () => {
   assert.match(reading.id, /^r-\d+$/);
 });
 
-test("buildReadingPayload includes text, JSON, and absolute image URLs", () => {
+test("buildReadingPayload includes text, message copy, JSON, and attachment metadata", () => {
   const reading = {
     id: "r-1",
     createdAt: "2026-03-18T10:15:00.000Z",
@@ -117,9 +119,77 @@ test("buildReadingPayload includes text, JSON, and absolute image URLs", () => {
   const payload = buildReadingPayload(reading, { origin: "https://example.test" });
 
   assert.equal(payload.textFilename, "reading-2026-03-18-rider-waite-what-should-i-focus-on.txt");
-  assert.match(payload.messageTextContent, /https:\/\/example\.test\/cards\/fool\.jpg/);
+  assert.equal(payload.messageTextContent, payload.textContent);
   const parsed = JSON.parse(payload.jsonContent);
   assert.equal(parsed.cardImages[0].imageUrl, "https://example.test/cards/fool.jpg");
+});
+
+test("buildReadingPayload avoids duplicating the card list when interpretation uses untouched prefill", () => {
+  const cards = [
+    { position: 1, name: "The Fool", imagePath: "/cards/fool.jpg" },
+    { position: 2, name: "The Star", imagePath: "/cards/star.jpg" },
+  ];
+  const reading = {
+    id: "r-2",
+    createdAt: "2026-03-18T10:15:00.000Z",
+    question: "What should I focus on?",
+    deckId: "rw",
+    deckLabel: "Rider-Waite",
+    cards,
+    interpretation: `${buildInterpretationPrefill(cards)}A fresh start is emerging.`,
+  };
+
+  const payload = buildReadingPayload(reading, { origin: "https://example.test" });
+
+  assert.equal((payload.textContent.match(/Cards \(2\):/g) || []).length, 1);
+});
+
+test("buildReadingPayload keeps the explicit cards section if the prefill was edited", () => {
+  const cards = [
+    { position: 1, name: "The Fool", imagePath: "/cards/fool.jpg" },
+    { position: 2, name: "The Star", imagePath: "/cards/star.jpg" },
+  ];
+  const reading = {
+    id: "r-3",
+    createdAt: "2026-03-18T10:15:00.000Z",
+    question: "What should I focus on?",
+    deckId: "rw",
+    deckLabel: "Rider-Waite",
+    cards,
+    interpretation: "Cards (2):\n- 1. The Fool\n- 2. The Star changed\n\nA fresh start is emerging.",
+  };
+
+  const payload = buildReadingPayload(reading, { origin: "https://example.test" });
+
+  assert.equal((payload.textContent.match(/Cards \(2\):/g) || []).length, 2);
+});
+
+test("buildInterpretationPrefill mirrors the shared card list format", () => {
+  const text = buildInterpretationPrefill([
+    { position: 1, name: "The Fool" },
+    { position: 2, name: "The Star" },
+  ]);
+
+  assert.equal(text, [
+    "Cards (2):",
+    "- 1. The Fool",
+    "- 2. The Star",
+    "",
+  ].join("\n"));
+});
+
+test("buildInterpretationDraft includes placeholders for unrevealed cards", () => {
+  const text = buildInterpretationDraft([
+    { position: 1, name: "The Fool" },
+    { position: 2, name: "The Star" },
+  ], { 1: true });
+
+  assert.equal(text, [
+    "Cards (2):",
+    "- 1. [Face down]",
+    "- 2. The Star",
+    "",
+  ].join("\n"));
 });
 
 test("buildArchivePayload includes only selected readings", () => {
