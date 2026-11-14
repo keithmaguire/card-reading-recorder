@@ -21,3 +21,31 @@ export function changeDraftDeck(draft, deckId) {
 export function changeDraftCount(draft, cardCount) {
   return { ...draft, cardCount };
 }
+
+export function addChosenCard(draft, deck, cardId) {
+  if (
+    typeof cardId !== "string" ||
+    deck.id !== draft.deckId ||
+    !deck.cards.some((card) => card.id === cardId) ||
+    draft.chosenCardIds.includes(cardId) ||
+    !Number.isInteger(draft.cardCount) ||
+    draft.cardCount < 1 ||
+    draft.cardCount > 7 ||
+    draft.chosenCardIds.length >= draft.cardCount
+  ) {
+    return draft;
+  }
+
+  return { ...draft, chosenCardIds: [...draft.chosenCardIds, cardId] };
+}
+
+export function removeChosenCard(draft, cardId) {
+  if (typeof cardId !== "string" || !draft.chosenCardIds.includes(cardId)) {
+    return draft;
+  }
+
+  return {
+    ...draft,
+    chosenCardIds: draft.chosenCardIds.filter((id) => id !== cardId),
+  };
+}
