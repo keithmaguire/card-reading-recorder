@@ -34,6 +34,30 @@ Use a custom port:
 ADDR=:8090 go run ./cmd/server
 ```
 
+## Run Locally Over HTTPS
+
+For install testing and share-sheet behavior, use the local HTTPS server:
+
+```bash
+python3 ./scripts/serve_https.py
+```
+
+Open:
+
+```text
+https://localhost:8334
+```
+
+Notes:
+- The script preserves the app shell routing and `/api/decks` endpoint.
+- On first run it generates a self-signed certificate in `.local-https/`.
+- Your browser will warn that the certificate is not trusted unless you trust it locally or replace it with your own certificate.
+- To use your own certificate:
+
+```bash
+python3 ./scripts/serve_https.py --cert /path/to/cert.pem --key /path/to/key.pem
+```
+
 ## Build a Binary
 
 ```bash

@@ -11,3 +11,10 @@
 # Generated build/archive artifacts
 /server
 /card-reader.zip
+
+# Local HTTPS dev certificates
+/.local-https/
+
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
