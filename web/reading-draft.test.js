@@ -7,6 +7,7 @@ import {
   changeDraftDeck,
   changeSelectionMode,
   createReadingDraft,
+  moveChosenCard,
   removeChosenCard,
 } from "./reading-draft.js";
 
@@ -200,6 +201,72 @@ for (const cardCount of [1, 0, 8, 1.5, NaN, "3", null, undefined]) {
     assertSelectionTransition(draft, (value) => removeChosenCard(value, "2"), ["17", "10"]);
   });
 }
+
+for (const [cardId, direction, expected] of [
+  ["17", 1, ["2", "17", "10"]],
+  ["2", -1, ["2", "17", "10"]],
+  ["2", 1, ["17", "10", "2"]],
+  ["10", -1, ["17", "10", "2"]],
+]) {
+  test(`moving ${cardId} by ${direction} swaps only adjacent identities`, () => {
+    assertSelectionTransition(
+      populatedDraft(),
+      (draft) => moveChosenCard(draft, cardId, direction),
+      expected,
+    );
+  });
+}
+
+for (const [ids, cardId, direction] of [
+  [["17", "2", "10"], "17", -1],
+  [["17", "2", "10"], "10", 1],
+  [[], "17", -1],
+  [[], "17", 1],
+  [["17"], "17", -1],
+  [["17"], "17", 1],
+]) {
+  test(`moving ${cardId} by ${direction} in ${JSON.stringify(ids)} respects boundaries`, () => {
+    const draft = selectionDraft(ids);
+    assert.strictEqual(moveChosenCard(draft, cardId, direction), draft);
+  });
+}
+
+for (const cardId of ["unknown", "", 17, null, undefined, true, {}, ["17"]]) {
+  test(`movement rejects absent or invalid ID ${JSON.stringify(cardId)}`, () => {
+    const draft = populatedDraft();
+    for (const direction of [-1, 1]) {
+      assert.strictEqual(moveChosenCard(draft, cardId, direction), draft);
+    }
+  });
+}
+
+test("movement with omitted arguments leaves the draft unchanged", () => {
+  const draft = populatedDraft();
+  assert.strictEqual(moveChosenCard(draft), draft);
+  assert.strictEqual(moveChosenCard(draft, "2"), draft);
+});
+
+for (const direction of [
+  "-1", "1", 0, 2, -2, 1.5, NaN, Infinity, -Infinity, null, undefined, true, false,
+]) {
+  test(`movement rejects direction ${typeof direction} ${String(direction)}`, () => {
+    const draft = populatedDraft();
+    assert.strictEqual(moveChosenCard(draft, "2", direction), draft);
+  });
+}
+
+test("movement preserves every choice after count is reduced below selection length", () => {
+  const draft = Object.freeze(changeDraftCount(populatedDraft(), 1));
+  assertSelectionTransition(draft, (value) => moveChosenCard(value, "10", -1), ["17", "10", "2"]);
+});
+
+test("movement is independent of selection mode", () => {
+  assertSelectionTransition(populatedDraft("random"), (draft) => moveChosenCard(draft, "17", 1), [
+    "2",
+    "17",
+    "10",
+  ]);
+});
 
 test("re-adding a removed card appends it at the tail", () => {
   const removed = removeChosenCard(populatedDraft(), "2");

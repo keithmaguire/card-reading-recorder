@@ -39,6 +39,25 @@ export function addChosenCard(draft, deck, cardId) {
   return { ...draft, chosenCardIds: [...draft.chosenCardIds, cardId] };
 }
 
+export function moveChosenCard(draft, cardId, direction) {
+  if (typeof cardId !== "string" || (direction !== -1 && direction !== 1)) {
+    return draft;
+  }
+
+  const index = draft.chosenCardIds.indexOf(cardId);
+  const destination = index + direction;
+  if (index === -1 || destination < 0 || destination >= draft.chosenCardIds.length) {
+    return draft;
+  }
+
+  const chosenCardIds = [...draft.chosenCardIds];
+  [chosenCardIds[index], chosenCardIds[destination]] = [
+    chosenCardIds[destination],
+    chosenCardIds[index],
+  ];
+  return { ...draft, chosenCardIds };
+}
+
 export function removeChosenCard(draft, cardId) {
   if (typeof cardId !== "string" || !draft.chosenCardIds.includes(cardId)) {
     return draft;
