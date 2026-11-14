@@ -6,6 +6,7 @@
 # Local runtime and credentials
 .beads/.beads-credential-key
 .beads/dolt-monitor.pid.lock
+/.beads.gate.lock
 
 # Generated build/archive artifacts
 /server

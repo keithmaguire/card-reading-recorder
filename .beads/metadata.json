@@ -1,7 +1,8 @@
 {
   "database": "dolt",
   "backend": "dolt",
-  "dolt_mode": "server",
+  "dolt_mode": "embedded",
   "dolt_database": "card_reader_codex",
-  "project_id": "16e37c45-d45d-488d-8dd4-a7d3178625b9"
+  "project_id": "f993ad36-7b94-49b3-b828-7d2f3925b4f7",
+  "last_bd_version": "1.3.4"
 }
