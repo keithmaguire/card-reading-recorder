@@ -1,11 +1,16 @@
-const APP_CACHE = "app-shell-v3";
-const DECK_CACHE = "deck-assets-v1";
+const APP_CACHE = "card-reader-app-shell-v4";
+const DECK_CACHE = "card-reader-deck-assets-v3";
+const LEGACY_CACHES = new Set([
+  "app-shell-v1", "app-shell-v2", "app-shell-v3",
+  "deck-assets-v1", "deck-assets-v2",
+]);
 
 const SHELL_FILES = [
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
+  "/deck-cache.js",
   "/app-core.js",
   "/app-ui.js",
   "/app-share.js",
@@ -18,9 +23,22 @@ const SHELL_FILES = [
   "/icons/cancelled-svgrepo-com.svg",
 ];
 
+const FALLBACK_DECKS = [
+  {
+    manifestPath: "/decks/cbd-tarot/cbd-tarot.json",
+    basePath: "/decks/cbd-tarot",
+    cardback: "/decks/cbd-tarot/cardback.jpg",
+  },
+  {
+    manifestPath: "/decks/rw-tarot/rw-tarot.json",
+    basePath: "/decks/rw-tarot",
+    cardback: "/decks/rw-tarot/cardback.jpg",
+  },
+];
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(APP_CACHE).then((cache) => cache.addAll(SHELL_FILES)).then(() => self.skipWaiting()),
+    precacheApp().then(() => self.skipWaiting()),
   );
 });
 
@@ -29,12 +47,249 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== APP_CACHE && key !== DECK_CACHE)
+          .filter((key) =>
+            key !== APP_CACHE && key !== DECK_CACHE && (
+              key.startsWith("card-reader-app-shell-v") ||
+              key.startsWith("card-reader-deck-assets-v") ||
+              LEGACY_CACHES.has(key)
+            ),
+          )
           .map((key) => caches.delete(key)),
       ),
     ).then(() => self.clients.claim()),
   );
 });
+
+async function precacheApp() {
+  const shellCache = await caches.open(APP_CACHE);
+  await shellCache.addAll(SHELL_FILES);
+  await precacheDeckAssets();
+}
+
+async function seedDeckCache(deckCache) {
+  const sources = (await caches.keys())
+    .filter((name) => name !== DECK_CACHE && (
+      name.startsWith("card-reader-deck-assets-v") ||
+      name === "deck-assets-v1" || name === "deck-assets-v2"
+    ))
+    .sort((a, b) => {
+      const version = (name) => Number(name.match(/-v(\d+)$/)?.[1] || 0);
+      return version(b) - version(a) || b.localeCompare(a);
+    });
+
+  // Do not swallow storage failures: activation would delete these sources.
+  for (const name of sources) {
+    const source = await caches.open(name);
+    for (const request of await source.keys()) {
+      const url = new URL(request.url, self.location.origin);
+      if (request.method !== "GET" || url.origin !== self.location.origin) continue;
+      const discovery = url.pathname === "/api/decks" && !url.search && !url.hash;
+      if (!discovery && !url.pathname.startsWith("/decks/")) continue;
+      const key = discovery ? "/api/decks" : request;
+      if (await deckCache.match(key)) continue;
+      const response = await source.match(request);
+      if (!response?.ok) continue;
+      if (discovery && !await validDiscoveryResponse(response)) continue;
+      if (!discovery && url.pathname.endsWith(".json") &&
+          !await validManifestResponse(response)) continue;
+      await deckCache.put(key, response);
+    }
+  }
+}
+
+async function precacheDeckAssets() {
+  const deckCache = await caches.open(DECK_CACHE);
+  await seedDeckCache(deckCache);
+  const deckDefs = await fetchDeckDefinitionsForCache();
+
+  for (const deck of deckDefs) {
+    const manifest = await cacheManifest(deckCache, deck.manifestPath);
+    await cacheLocalAsset(deckCache, deck.cardback);
+
+    const cards = Array.isArray(manifest)
+      ? manifest
+      : (Array.isArray(manifest?.cards) ? manifest.cards : []);
+
+    for (const card of cards) {
+      if (!card?.filename) continue;
+      await cacheLocalAsset(deckCache, `${deck.basePath}/${card.filename}`);
+    }
+    if (manifest) {
+      await publishCompleteManifest(deckCache, deck.manifestPath, Response.json(manifest), deck);
+    }
+  }
+}
+
+function validDeckDefinitions(defs) {
+  return Array.isArray(defs) && defs.every((deck) =>
+    deck && ["id", "manifestPath", "basePath"].every((key) =>
+      typeof deck[key] === "string" && deck[key].trim().length > 0,
+    ),
+  );
+}
+
+async function validDiscoveryResponse(response) {
+  if (!response?.ok) return false;
+  try {
+    return validDeckDefinitions(await response.clone().json());
+  } catch (_) {
+    return false;
+  }
+}
+
+async function fetchDeckDiscovery(request = "/api/decks") {
+  let cache;
+  try {
+    cache = await caches.open(DECK_CACHE);
+  } catch (_) {
+    // Storage failures must not prevent a successful network response.
+  }
+
+  try {
+    const response = await fetch(request);
+    if (await validDiscoveryResponse(response)) {
+      try {
+        // Query variants share a single last-known-good discovery response.
+        await cache?.put("/api/decks", response.clone());
+      } catch (_) {
+        // A quota/storage failure must not discard valid network discovery.
+      }
+      return response;
+    }
+  } catch (_) {
+    // Use persisted discovery when the network is unavailable.
+  }
+
+  try {
+    const cached = await cache?.match("/api/decks");
+    if (await validDiscoveryResponse(cached)) return cached;
+  } catch (_) {
+    // Treat unreadable storage as a cold cache.
+  }
+  return null;
+}
+
+async function fetchDeckDefinitionsForCache() {
+  const response = await fetchDeckDiscovery();
+  return response ? response.json() : FALLBACK_DECKS;
+}
+
+async function validManifestResponse(response) {
+  if (!response?.ok) return false;
+  try {
+    const manifest = await response.clone().json();
+    const cards = Array.isArray(manifest) ? manifest : manifest?.cards;
+    return Array.isArray(cards) && cards.every((card) => {
+      const filename = card?.filename;
+      return typeof filename === "string" && filename.trim().length > 0 &&
+        filename === filename.trim() && !/[\\\\?#\u0000-\u001f]/.test(filename) &&
+        !filename.startsWith("/") && !filename.includes(":") &&
+        filename.split("/").every((part) => part && part !== "." && part !== "..");
+    });
+  } catch (_) {
+    return false;
+  }
+}
+
+async function publishCompleteManifest(cache, request, response, definition) {
+  if (!cache) return;
+  try {
+    if (!definition) {
+      const path = new URL(typeof request === "string" ? request : request.url, self.location.origin).pathname;
+      const discovery = await cache.match("/api/decks");
+      const definitions = await validDiscoveryResponse(discovery) ? await discovery.json() : [];
+      definition = definitions.find((deck) => deck.manifestPath === path) ||
+        FALLBACK_DECKS.find((deck) => deck.manifestPath === path);
+    }
+    // Unknown custom decks need discovery metadata to resolve their asset paths.
+    if (!definition) return;
+    const manifest = await response.clone().json();
+    const cards = Array.isArray(manifest) ? manifest : manifest.cards;
+    const assets = cards.map((card) => `${definition.basePath}/${card.filename}`);
+    if (definition.cardback) assets.push(definition.cardback);
+    for (const asset of assets) {
+      if (!(await cache.match(asset))?.ok) return;
+    }
+    // Publish metadata last: an incomplete refresh must not replace a usable deck.
+    await cache.put(request, response.clone());
+  } catch (_) {
+    // Storage/quota failures leave the previous offline manifest in place.
+  }
+}
+
+async function fetchDeckManifest(request, cache) {
+  if (!cache) {
+    try {
+      cache = await caches.open(DECK_CACHE);
+    } catch (_) {
+      // A storage failure must not discard a valid network manifest.
+    }
+  }
+  try {
+    const response = await fetch(request, { cache: "no-cache" });
+    if (await validManifestResponse(response)) {
+      await publishCompleteManifest(cache, request, response);
+      return response;
+    }
+  } catch (_) {
+    // Fall back to the last valid manifest on network failure.
+  }
+  try {
+    const cached = await cache?.match(request);
+    if (await validManifestResponse(cached)) return cached;
+  } catch (_) {
+    // Treat unreadable storage as a cold cache.
+  }
+  return null;
+}
+
+async function cacheManifest(cache, url) {
+  const response = await fetchDeckManifest(url, cache);
+  return response ? response.json() : null;
+}
+
+function fetchDeckImage(request) {
+  const stored = (async () => {
+    let cache;
+    try {
+      cache = await caches.open(DECK_CACHE);
+      return { cache, cached: await cache.match(request) };
+    } catch (_) {
+      return { cache, cached: null };
+    }
+  })();
+  const refresh = stored.then(async ({ cache, cached }) => {
+    try {
+      const response = await fetch(request, { cache: request.cache === "reload" ? "reload" : "no-cache" });
+      if (!response.ok) return cached || response;
+      try {
+        await cache?.put(request, response.clone());
+      } catch (_) {
+        // Cache writes are best-effort, including on a cold request.
+      }
+      return response;
+    } catch (error) {
+      if (cached) return cached;
+      throw error;
+    }
+  });
+  const forceRefresh = request.cache === "reload" || request.cache === "no-cache";
+  return {
+    response: forceRefresh ? refresh : stored.then(({ cached }) => cached || refresh),
+    lifetime: refresh.then(() => {}, () => {}),
+  };
+}
+
+async function cacheLocalAsset(cache, url) {
+  if (!url) return;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return;
+    await cache.put(url, response.clone());
+  } catch (_) {
+    // Ignore individual asset failures so install can continue.
+  }
+}
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
@@ -43,23 +298,30 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  if (url.pathname.startsWith("/decks/")) {
+  if (url.pathname === "/api/decks") {
     event.respondWith(
-      caches.open(DECK_CACHE).then(async (cache) => {
-        const cached = await cache.match(req);
-        if (cached) return cached;
-        try {
-          const network = await fetch(req);
-          if (network.ok) {
-            await cache.put(req, network.clone());
-          }
-          return network;
-        } catch (error) {
-          if (cached) return cached;
-          throw error;
-        }
-      }),
+      fetchDeckDiscovery(req).then((response) => response || new Response(
+        JSON.stringify({ error: "Deck discovery unavailable" }),
+        { status: 503, headers: { "Content-Type": "application/json" } },
+      )),
     );
+    return;
+  }
+
+  if (url.pathname.startsWith("/decks/")) {
+    if (url.pathname.endsWith(".json")) {
+      event.respondWith(
+        fetchDeckManifest(req).then((response) => response || new Response(
+          JSON.stringify({ error: "Deck manifest unavailable" }),
+          { status: 503, headers: { "Content-Type": "application/json" } },
+        )),
+      );
+      return;
+    }
+    const image = fetchDeckImage(req);
+    // Register while dispatching the event, not after asynchronous cache lookup.
+    event.waitUntil(image.lifetime);
+    event.respondWith(image.response);
     return;
   }
 

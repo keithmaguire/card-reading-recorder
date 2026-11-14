@@ -15,6 +15,7 @@ import {
   sanitizeFilename,
 } from "/app-core.js";
 import { buildSharePreviewMarkup, createShareContent } from "/app-share.js";
+import { cacheDeckForOffline, DECK_CACHE_NAME, findCachedDeckIds } from "/deck-cache.js";
 import {
   computeFittedStripLayout,
   renderCardGrid,
@@ -22,7 +23,6 @@ import {
 } from "/app-ui.js";
 
 const DECK_CACHE_STORE = "card_reader_cached_decks";
-const DECK_CACHE_NAME = "deck-assets-v1";
 const QUESTION_PLACEHOLDER = "The question for this reading";
 
 let drawEntranceDone = false;
@@ -61,6 +61,7 @@ const storage = {
 const appState = {
   network: navigator.onLine ? "online" : "offline",
   decks: [],
+  deckDefinitions: [],
   defaults: { deckId: "", cardCount: 3 },
   draft: {
     question: "",
@@ -104,7 +105,8 @@ async function bootstrap() {
     cardCount: clampCardCount(loaded.defaults.cardCount),
   };
   appState.readings = normalizeStoredReadings(loaded.readings, deckLabel);
-  appState.cachedDeckIds = new Set(Array.isArray(loaded.cachedDecks) ? loaded.cachedDecks : []);
+  appState.cachedDeckIds = await findCachedDeckIds(appState.decks);
+  storage.saveCachedDecks([...appState.cachedDeckIds]);
   for (const deck of appState.decks) {
     appState.deckCacheStatus[deck.id] = appState.cachedDeckIds.has(deck.id) ? "cached" : "not-cached";
   }
@@ -131,6 +133,7 @@ async function bootstrap() {
 
 async function loadDecks() {
   const discoveredDefs = await fetchDeckDefinitions();
+  appState.deckDefinitions = discoveredDefs;
   const loadedDecks = [];
   for (const def of discoveredDefs) {
     try {
@@ -152,6 +155,7 @@ async function loadDecks() {
       if (cards.length > 0) {
         loadedDecks.push({
           id: def.id,
+          manifestPath: def.manifestPath,
           label: String(manifestMeta.menuName || def.label || def.id),
           cardback: def.cardback,
           description: String(manifestMeta.description || ""),
@@ -242,7 +246,7 @@ function renderCurrentRoute(preserveScroll = false) {
       bindHome();
       break;
     case "new":
-      appState.draft.question = "";
+      if (!preserveScroll) appState.draft.question = "";
       app.innerHTML = renderNew();
       bindNew();
       break;
@@ -1402,15 +1406,18 @@ function bindSettings() {
 async function cacheDeckAssets(deckId) {
   if (!("caches" in window)) return;
   const deck = deckById(deckId);
-  if (!deck || appState.deckCacheStatus[deckId] === "cached") return;
+  if (!deck) return;
+  if ((await findCachedDeckIds([deck])).has(deckId)) {
+    appState.cachedDeckIds.add(deckId);
+    appState.deckCacheStatus[deckId] = "cached";
+    return;
+  }
 
+  appState.cachedDeckIds.delete(deckId);
   appState.deckCacheStatus[deckId] = "caching";
   renderCurrentRoute(true);
   try {
-    const cache = await caches.open(DECK_CACHE_NAME);
-    const urls = deck.cards.map((card) => card.imagePath);
-    if (deck.cardback) urls.push(deck.cardback);
-    await cache.addAll(urls);
+    await cacheDeckForOffline(deck, appState.deckDefinitions);
     appState.cachedDeckIds.add(deckId);
     storage.saveCachedDecks([...appState.cachedDeckIds]);
     appState.deckCacheStatus[deckId] = "cached";

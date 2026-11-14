@@ -158,6 +158,18 @@ sudo certbot --nginx -d your-domain.example
 
 PWA install/share APIs work best under HTTPS.
 
+## Offline Decks
+
+After the service worker finishes installing, cached decks can be used without a
+connection, including custom decks. Starting a reading prepares the selected
+deck's discovery metadata, manifest, cardback, and card images for offline use.
+Settings only reports a deck as cached when those resources are present.
+
+Clear Deck Cache removes downloaded deck resources, not saved readings. Start a
+reading while online to cache a deck again. Reload online to pick up manifest
+changes; cached images are revalidated in the background. Incomplete updates
+retain the previous usable offline manifest.
+
 ## Share Previews
 
 The share sheet offers Message, Email, Text, and JSON previews. Each preview uses
