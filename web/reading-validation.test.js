@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { validateReadingInputs } from "./reading-validation.js";
+import { validateReadingInputs, validateReadingSetup } from "./reading-validation.js";
 
 function makeDeck(ids = ["0", "1", "2", "3", "4", "5", "6"]) {
   return { id: "test-deck", cards: ids.map((id) => ({ id, name: "Same name" })) };
@@ -189,4 +189,160 @@ test("frozen inputs remain unchanged on success and rejection, without clamping"
     assert.equal(result.valid, changes.cardCount === 2);
     assert.deepEqual({ draft, decks }, before);
   }
+});
+
+function freezeSetup(value) {
+  if (value && typeof value === "object") {
+    Object.values(value).forEach(freezeSetup);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function checkSetup(draft, decks = [makeDeck()]) {
+  const before = structuredClone({ draft, decks });
+  freezeSetup(draft);
+  freezeSetup(decks);
+  const result = validateReadingSetup(draft, decks);
+  assert.deepEqual({ draft, decks }, before);
+  assert.deepEqual(Object.keys(result).sort(), ["errors", "valid"]);
+  assert.ok(Array.isArray(result.errors));
+  if (result.valid) {
+    assert.deepEqual(result, { valid: true, errors: [] });
+  } else {
+    assertInvalid(result, /./);
+  }
+  return result;
+}
+
+for (const selectionMode of ["random", "choose"]) {
+  test(`setup accepts ${selectionMode} with valid common inputs at count boundaries`, () => {
+    for (const cardCount of [1, 7]) {
+      const chosenCardIds = ["6", "5", "4", "3", "2", "1", "0"].slice(0, cardCount);
+      assert.deepEqual(checkSetup(makeDraft({ selectionMode, cardCount, chosenCardIds })), {
+        valid: true,
+        errors: [],
+      });
+    }
+  });
+
+  test(`setup retains common-input errors unchanged in ${selectionMode} mode`, () => {
+    for (const changes of [
+      { question: " " },
+      { question: 42 },
+      { deckId: "missing" },
+      { deckId: "TEST-DECK" },
+      { deckId: " test-deck " },
+      { cardCount: 0 },
+      { cardCount: 8 },
+      { cardCount: "3" },
+      { cardCount: 1.5 },
+      { question: "", deckId: null, cardCount: null },
+    ]) {
+      const draft = makeDraft({ selectionMode, chosenCardIds: ["0", "1", "2"], ...changes });
+      const common = validateReadingInputs(draft, [makeDeck()]);
+      const result = checkSetup(draft);
+      assert.equal(result.valid, false);
+      assert.deepEqual(result.errors.slice(0, common.errors.length), common.errors);
+    }
+    const draft = makeDraft({ selectionMode, chosenCardIds: ["0", "1", "2"] });
+    const decks = [makeDeck(["0", "0", "1", "", null, 2])];
+    const common = validateReadingInputs(draft, decks);
+    const result = checkSetup(draft, decks);
+    assertInvalid(result, /too few distinct cards/i);
+    assert.deepEqual(result.errors.slice(0, common.errors.length), common.errors);
+  });
+}
+
+test("setup rejects missing and unknown modes without normalizing them", () => {
+  for (const selectionMode of [undefined, null, "", "Random", "CHOOSE", " random ", "other", 0, {}, ["choose"]]) {
+    assertInvalid(checkSetup(makeDraft({ selectionMode })), /mode.*random.*choose/i);
+  }
+  for (const draft of [undefined, null]) {
+    assertInvalid(checkSetup(draft), /mode/i);
+  }
+});
+
+test("random setup ignores absent, malformed, duplicate and stale selections", () => {
+  for (const chosenCardIds of [undefined, null, 42, "0", {}, [], ["missing", "missing"], new Array(3)]) {
+    assert.equal(checkSetup(makeDraft({ selectionMode: "random", chosenCardIds })).valid, true);
+  }
+  const draft = makeDraft({ selectionMode: "random" });
+  Object.defineProperty(draft, "chosenCardIds", {
+    get() { throw new Error("Random mode must not read chosenCardIds"); },
+  });
+  assert.deepEqual(validateReadingSetup(Object.freeze(draft), freezeSetup([makeDeck()])), {
+    valid: true,
+    errors: [],
+  });
+});
+
+test("choose setup requires an actual array", () => {
+  for (const chosenCardIds of [undefined, null, "012", 3, {}, { 0: "0", 1: "1", 2: "2", length: 3 }]) {
+    assertInvalid(checkSetup(makeDraft({ selectionMode: "choose", chosenCardIds })), /array/i);
+  }
+});
+
+test("count increases and decreases require correction without filling or truncation", () => {
+  const chosenCardIds = ["2", "0", "1"];
+  for (const [cardCount, guidance] of [[3, null], [4, /too few/i], [2, /too many/i]]) {
+    const result = checkSetup(makeDraft({ selectionMode: "choose", cardCount, chosenCardIds }));
+    if (guidance) assertInvalid(result, guidance);
+    else assert.equal(result.valid, true);
+    assert.deepEqual(chosenCardIds, ["2", "0", "1"]);
+  }
+  assertInvalid(checkSetup(makeDraft({ selectionMode: "choose", chosenCardIds: [] })), /too few/i);
+});
+
+test("choose setup rejects malformed IDs and every sparse position", () => {
+  for (const id of ["", undefined, null, 0, false, {}, ["0"], new String("0")]) {
+    assertInvalid(checkSetup(makeDraft({ selectionMode: "choose", chosenCardIds: ["1", id, "2"] })), /nonempty string/i);
+  }
+  for (const index of [0, 1, 2]) {
+    const chosenCardIds = ["0", "1", "2"];
+    delete chosenCardIds[index];
+    assertInvalid(checkSetup(makeDraft({ selectionMode: "choose", chosenCardIds })), /nonempty string/i);
+    assert.equal(Object.hasOwn(chosenCardIds, index), false);
+  }
+});
+
+test("choose setup rejects duplicate and stale IDs without replacement", () => {
+  assertInvalid(checkSetup(makeDraft({ selectionMode: "choose", chosenCardIds: ["0", "1", "0"] })), /duplicate/i);
+  for (const id of ["missing", " 0 ", "A"]) {
+    assertInvalid(checkSetup(makeDraft({ selectionMode: "choose", chosenCardIds: ["0", "1", id] })), /no longer available.*selected deck/i);
+  }
+});
+
+test("choose setup rejects boxed deck IDs as primitive-string membership matches", () => {
+  const decks = [makeDeck([new String("0"), "1", "2", "3"])];
+  const draft = makeDraft({ selectionMode: "choose", chosenCardIds: ["0", "1", "2"] });
+  assertInvalid(checkSetup(draft, decks), /no longer available.*selected deck/i);
+});
+
+test("choose setup uses only the exact matched deck for membership and capacity", () => {
+  const decks = [
+    makeDeck(["first-a", "first-b", "first-c"]),
+    { ...makeDeck(["second-a", "second-b", "second-c"]), id: "second" },
+  ];
+  const draft = makeDraft({
+    selectionMode: "choose",
+    deckId: "second",
+    chosenCardIds: ["second-c", "second-a", "second-b"],
+  });
+  assert.equal(checkSetup(draft, decks).valid, true);
+  assertInvalid(checkSetup({ ...draft, chosenCardIds: ["first-a", "second-a", "second-b"] }, decks), /selected deck/i);
+  assertInvalid(checkSetup({ ...draft, deckId: "SECOND" }, decks), /select.*deck/i);
+  assertInvalid(checkSetup({ ...draft, deckId: " second " }, decks), /select.*deck/i);
+  assertInvalid(checkSetup({ ...draft, deckId: "2" }, [{ ...makeDeck(), id: 2 }]), /select.*deck/i);
+  assertInvalid(checkSetup(draft, [decks[0], { ...decks[1], cards: decks[1].cards.slice(0, 2) }]), /too few distinct cards/i);
+});
+
+test("choose setup accepts literal nonempty string identities without canonicalization", () => {
+  const chosenCardIds = ["0", " ", "a", " a ", "A"];
+  const decks = [makeDeck(chosenCardIds)];
+  assert.equal(checkSetup(makeDraft({
+    selectionMode: "choose",
+    cardCount: chosenCardIds.length,
+    chosenCardIds,
+  }), decks).valid, true);
 });
