@@ -1079,6 +1079,18 @@ button.share-close-btn:hover {
   }
 }
 
+/* Chosen readings are static fronts; keep the outer slot entrance independent. */
+.draw-cards--chosen .card-face-back {
+  display: none;
+}
+
+.draw-cards--chosen .card-slot .card-inner,
+.draw-cards--chosen .card-face-front {
+  transform: none;
+  transform-style: flat;
+  transition: none;
+}
+
 /* ── Card entrance animation ── */
 
 @keyframes cardEnter {

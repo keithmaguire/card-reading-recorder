@@ -22,7 +22,7 @@ const source = readFileSync(new URL("./app.js", import.meta.url), "utf8")
 
 // A small DOM adapter parses the actual setup markup and dispatches its real
 // listeners. No setup rendering or binding functions are replaced.
-function setup({ cache = async () => {} } = {}) {
+function setup({ cache = async () => {}, reducedMotion = false } = {}) {
   const calls = { cache: 0, draw: 0, routes: [] };
   const listeners = new Map();
   // Parse nested setup markup, including real paragraphs and input attributes.
@@ -37,6 +37,7 @@ function setup({ cache = async () => {} } = {}) {
       this.listeners = new Map();
       this.value = attrs.value || "";
       this.disabled = "disabled" in attrs;
+      this.style = {};
       const classes = new Set((attrs.class || "").split(/\s+/));
       this.classList = {
         contains: (name) => classes.has(name),
@@ -103,6 +104,7 @@ function setup({ cache = async () => {} } = {}) {
     navigator: { onLine: true },
     window: {
       location: { pathname: "/new" }, scrollY: 0, scrollTo() {},
+      matchMedia: () => ({ matches: reducedMotion }),
       addEventListener(type, listener) { listeners.set(type, listener); },
     },
     findCachedDeckIds: async () => new Set(),
@@ -120,7 +122,6 @@ function setup({ cache = async () => {} } = {}) {
     cacheDeckAssets = cache;
     realDrawCards = drawCards;
     drawCards = recordDraw;
-    animateCardsEntrance = () => {};
     appState.decks = [
       { id: "deck", cards: [
         { id: "one", name: "The Sun", imagePath: "/moon.jpg" },
@@ -904,6 +905,12 @@ test("Random clears stale runtime state and retains the face-down reveal flow", 
   const cards = h.document.querySelectorAll("[data-reveal]");
   assert.equal(cards.length, 3);
   assert.ok(cards.every(card => !card.classList.contains("revealed")));
+  const entranceDelays = cards.map(card => Number.parseFloat(card.style.animationDelay));
+  cards.forEach((card, index) => {
+    assert.equal(card.classList.contains("entering"), true);
+    assert.ok(Number.isFinite(entranceDelays[index]) && entranceDelays[index] >= 0);
+    if (index > 0) assert.ok(entranceDelays[index] > entranceDelays[index - 1]);
+  });
   assert.equal(h.get("reveal-all").textContent, "Reveal All");
   assert.notEqual(h.get("reveal-all").hidden, true);
 
@@ -918,6 +925,22 @@ test("Random clears stale runtime state and retains the face-down reveal flow", 
   assert.ok(revealedText.includes(after.drawnCards[0].name));
   assert.equal((revealedText.match(/\[Face down\]/g) || []).length, 2);
   assert.notEqual(h.get("reveal-all").hidden, true);
+  assert.equal(h.document.querySelector(".draw-cards").classList.contains("draw-cards--chosen"), false);
+
+  await cards[0].emit("click");
+  assert.equal(h.run("appState.viewer.kind"), "draw");
+  assert.equal(h.document.querySelector(".card-zoom-image").getAttribute("alt"), after.drawnCards[0].name);
+  assert.equal(h.get("card-viewer-flip"), undefined);
+  assert.equal(draft(h).interpretationText, revealedText);
+  assert.deepEqual(draft(h).revealed, { 0: true });
+  h.run("closeSharedViewer()");
+  await h.get("reveal-all").emit("click");
+  const allRevealed = { 0: true, 1: true, 2: true };
+  assert.deepEqual(draft(h).revealed, allRevealed);
+  assert.ok(h.document.querySelectorAll("[data-reveal]").every(card => card.classList.contains("revealed")));
+  assert.equal(h.get("reveal-all").hidden, true);
+  assert.equal(h.get("interpretation").value, core.buildInterpretationDraft(after.drawnCards, allRevealed));
+  assert.equal(draft(h).interpretationText, h.get("interpretation").value);
 });
 
 test("Random uses the current valid deck and count after deferred caching", async () => {
@@ -998,6 +1021,42 @@ test("invalid chosen eligibility never executes or mutates runtime for synthetic
   }
 });
 
+test("chosen presentation CSS hides backs and overrides flip transforms without changing slot entrance", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.draw-cards--chosen \.card-face-back\s*\{\s*display: none;\s*\}/);
+  // Three classes match the specificity of .card-slot.revealed .card-inner;
+  // the later rule wins, including on the very first revealed render.
+  const staticRule = /\.draw-cards--chosen \.card-slot \.card-inner,\s*\.draw-cards--chosen \.card-face-front\s*\{\s*transform: none;\s*transform-style: flat;\s*transition: none;\s*\}/;
+  assert.match(css, staticRule);
+  assert.ok(css.search(staticRule) > css.indexOf(".card-slot.revealed .card-inner"));
+  assert.match(css, /\.card-slot\.entering\s*\{[^}]*animation: cardEnter/);
+});
+
+for (const mode of ["choose", "random"]) {
+  test(`${mode} real entrance skips reduced motion and never replays on preserving renders or zoom`, async () => {
+    const h = setup({ reducedMotion: true });
+    await h.ready();
+    if (mode === "choose") populateDraft(h);
+    else h.run("drawCards = realDrawCards");
+    await h.get("start-draw").emit("click");
+    const assertNoEntrance = () => {
+      const slots = h.document.querySelectorAll(".card-slot");
+      assert.equal(slots.length, 3);
+      assert.ok(slots.every(card => !card.classList.contains("entering") && card.style.animationDelay === undefined));
+    };
+    assertNoEntrance();
+    assert.equal(h.run("drawEntranceDone"), true);
+    // Turn motion back on: a preserving render must still not replay entrance.
+    h.run("window.matchMedia = () => ({ matches: false })");
+    h.rerender();
+    assertNoEntrance();
+    if (mode === "random") await h.document.querySelectorAll("[data-reveal]")[0].emit("click");
+    await h.document.querySelectorAll("[data-reveal]")[0].emit("click");
+    assert.equal(h.run("appState.viewer.kind"), "draw");
+    assertNoEntrance();
+  });
+}
+
 for (const count of [1, 7]) {
   for (const action of ["click", "Enter"]) {
     test(`chosen ${count}-card ${action} start uses current ordered snapshots, face-up DOM, zoom and neutral persistence`, async () => {
@@ -1018,8 +1077,7 @@ for (const count of [1, 7]) {
       }
       h.run(`appState.viewer = { kind: "browse", index: 0, readingId: "old" };
         appState.draft.interpretationDirty = true; appState.draft.interpretationText = "old";
-        appState.decks[0].cards[7].name = "Current loaded name"; drawEntranceDone = true;
-        globalThis.entrances = 0; animateCardsEntrance = () => { entrances++; };`);
+        appState.decks[0].cards[7].name = "Current loaded name"; drawEntranceDone = true;`);
       const expected = JSON.parse(h.run(`JSON.stringify(appState.draft.chosenCardIds.map((id, index) => {
         const { name, filename, imagePath } = appState.decks[0].cards.find(card => card.id === id);
         return { id, name, filename, imagePath, position: index + 1 };
@@ -1032,21 +1090,38 @@ for (const count of [1, 7]) {
       assert.deepEqual(draft(h).revealed, Object.fromEntries(ids.map((_, i) => [i, true])));
       assert.equal(h.run("appState.viewer.kind"), null);
       assert.equal(draft(h).interpretationDirty, false);
-      assert.equal(h.run("entrances"), 1);
+      assert.equal(h.run("drawEntranceDone"), true);
       assert.equal(h.get("interpretation").value, core.buildInterpretationDraft(expected, draft(h).revealed));
       assert.doesNotMatch(h.get("interpretation").value, /Face down/);
       assert.equal(h.get("reveal-all"), undefined);
       const cards = h.document.querySelectorAll("[data-reveal]");
       assert.equal(cards.length, count);
-      assert.ok(cards.every(card => card.classList.contains("revealed")));
+      assert.ok(h.document.querySelector(".draw-cards").classList.contains("draw-cards--chosen"));
+      assert.ok(cards.every(card => card.tag === "button" && card.classList.contains("revealed")));
+      cards.forEach((card, index) => {
+        assert.equal(card.classList.contains("entering"), true);
+        assert.equal(card.style.animationDelay, `${index * 80}ms`);
+      });
+      assert.ok(h.get("save-reading"));
+      const beforeActivation = draft(h);
       await cards[0].emit("click");
+      assert.deepEqual(draft(h).revealed, beforeActivation.revealed);
+      assert.equal(draft(h).interpretationText, beforeActivation.interpretationText);
+      assert.ok(h.document.querySelectorAll(".card-slot").every(card => !card.classList.contains("entering")));
       assert.equal(h.run("appState.viewer.kind"), "draw");
       assert.equal(h.get("card-viewer-backdrop").getAttribute("role"), "dialog");
       assert.equal(h.document.querySelector(".card-zoom-image").getAttribute("alt"), expected[0].name);
+      assert.equal(h.get("card-viewer-flip"), undefined);
+      h.get("interpretation").value = "My edited interpretation";
+      await h.get("interpretation").emit("input");
+      h.rerender();
+      assert.equal(h.get("interpretation").value, "My edited interpretation");
+      assert.ok(h.document.querySelectorAll(".card-slot").every(card => !card.classList.contains("entering")));
       await h.get("save-reading").emit("click");
       assert.equal(h.run("appState.viewer.kind"), null);
       const saved = JSON.parse(h.run("JSON.stringify(appState.readings[0])"));
       assert.deepEqual(saved.cards, expected);
+      assert.equal(saved.interpretation, "My edited interpretation");
       assert.deepEqual(Object.keys(saved).sort(), ["id", "createdAt", "question", "deckId", "deckLabel", "cardCount", "cards", "interpretation"].sort());
       const options = { origin: "https://card-reader.test" };
       const single = core.buildReadingPayload(saved, options);

@@ -1014,6 +1014,7 @@ function drawCards(deckId, count) {
 }
 
 function renderDraw() {
+  const isChosen = appState.draft.selectionMode === "choose";
   const deck = deckById(appState.draft.deckId);
   const revealedCount = Object.values(appState.draft.revealed).filter(Boolean).length;
   const allRevealed = appState.draft.drawnCards.length > 0 && revealedCount >= appState.draft.drawnCards.length;
@@ -1032,7 +1033,9 @@ function renderDraw() {
         deckCardback: deck.cardback,
         revealedMap: appState.draft.revealed,
         interactiveAttribute: "data-reveal",
-        gridClass: "draw-cards",
+        forceFaceUp: isChosen,
+        interactiveFaceUp: isChosen,
+        gridClass: isChosen ? "draw-cards draw-cards--chosen" : "draw-cards",
         emptyLabel: "Draw a spread to begin",
         showFaceDownInstruction: false,
       })}
