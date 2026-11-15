@@ -167,15 +167,396 @@ function discoveryHarness({ caches, fetch } = {}) {
   };
 }
 
+const shellOrigin = "https://card-reader.test";
+
+// A small lexer skips inert text but scans executable template interpolations.
+// No application code is executed by this audit.
+function moduleTokens(source) {
+  const tokens = [];
+  let index = 0;
+  const parentheses = [];
+  function scan(interpolation = false) {
+    let braces = 0;
+    while (index < source.length) {
+      if (interpolation && source[index] === "}" && braces === 0) {
+        index++;
+        return;
+      }
+      const rest = source.slice(index);
+      const ignored = rest.match(/^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)/);
+      if (ignored) {
+        index += ignored[0].length;
+        continue;
+      }
+      const quote = source[index];
+      if (quote === "`") {
+        tokens.push({ kind: "template", value: "template" });
+        index++;
+        while (index < source.length && source[index] !== "`") {
+          if (source[index] === "\\") index += 2;
+          else if (source.slice(index, index + 2) === "${") {
+            index += 2;
+            tokens.push({ kind: "punctuation", value: "{" });
+            scan(true);
+            tokens.push({ kind: "punctuation", value: "}" });
+          } else index++;
+        }
+        assert.ok(index < source.length, "Unterminated JavaScript template");
+        index++;
+        tokens.push({ kind: "template", value: "template" });
+        continue;
+      }
+      if (quote === '"' || quote === "'") {
+        let value = "";
+        index++;
+        while (index < source.length && source[index] !== quote) {
+          if (source[index] === "\\") {
+            index++;
+            // URL specifiers in this application use literal paths. Fail closed
+            // rather than silently interpreting escaped module specifiers wrongly.
+            value += `\\${source[index++]}`;
+          } else {
+            value += source[index++];
+          }
+        }
+        assert.ok(index < source.length, "Unterminated JavaScript string");
+        index++;
+        tokens.push({ kind: "string", value });
+        continue;
+      }
+      const previous = tokens.at(-1)?.value;
+      if (quote === "/" && (
+        !previous || tokens.at(-1)?.controlClose ||
+        /^(?:[=(:,;!&|?{\[]|return|throw|case|=>)$/.test(previous)
+      )) {
+        // Slash in expression-start position is a regex, not division.
+        index++;
+        let inClass = false;
+        while (index < source.length) {
+          const char = source[index++];
+          if (char === "\\") index++;
+          else if (char === "[") inClass = true;
+          else if (char === "]") inClass = false;
+          else if (char === "/" && !inClass) break;
+        }
+        while (/[a-z]/i.test(source[index] || "") && index < source.length) index++;
+        tokens.push({ kind: "regex", value: "regex" });
+        continue;
+      }
+      const word = rest.match(/^[\w$]+/);
+      const value = word ? word[0] : rest.match(/^(?:=>|\?\.)/)?.[0] || quote;
+      let controlClose = false;
+      if (value === "(") parentheses.push(/^(?:if|while|for|with|switch|catch)$/.test(previous));
+      if (value === ")") controlClose = parentheses.pop() === true;
+      if (value === "{") braces++;
+      if (value === "}") braces--;
+      tokens.push({ kind: word ? "word" : "punctuation", value, controlClose });
+      index += value.length;
+    }
+    assert.ok(!interpolation, "Unterminated JavaScript template interpolation");
+  }
+  scan();
+  return tokens;
+}
+
+function moduleDependencies(source) {
+  const tokens = moduleTokens(source);
+  const dependencies = [];
+  const add = (token) => {
+    assert.ok(!token.value.includes("\\"), `Escaped module specifier unsupported: ${token.value}`);
+    dependencies.push(token.value);
+  };
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token.kind !== "word" || !["import", "export"].includes(token.value)) continue;
+    if ([".", "?."].includes(tokens[index - 1]?.value)) continue;
+    const next = tokens[index + 1];
+    if (token.value === "import" && next?.kind === "string") {
+      add(next);
+    } else if (token.value === "import" && next?.value === "(") {
+      assert.ok(
+        tokens[index + 2]?.kind === "string" &&
+        [")", ","].includes(tokens[index + 3]?.value),
+        "Unsupported computed dynamic import: expected a complete literal specifier",
+      );
+      add(tokens[index + 2]);
+    } else if (
+      next?.value === "{" || next?.value === "*" ||
+      (token.value === "import" && next?.kind === "word")
+    ) {
+      // Static import/re-export clauses end at their from specifier. Stop at
+      // statement boundaries so unrelated later strings cannot become imports.
+      for (let cursor = index + 1; cursor < tokens.length; cursor++) {
+        if (tokens[cursor].value === ";") break;
+        if (
+          tokens[cursor].kind === "word" && tokens[cursor].value === "from" &&
+          tokens[cursor + 1]?.kind === "string"
+        ) {
+          add(tokens[cursor + 1]);
+          break;
+        }
+      }
+    }
+  }
+  return dependencies;
+}
+
+function runtimeGraph(html, readSource, documentUrl = `${shellOrigin}/index.html`) {
+  const expected = new Set();
+  const visited = new Set();
+  const resolve = (specifier, importer) => {
+    const url = new URL(specifier, importer);
+    if (url.origin !== new URL(documentUrl).origin) return null;
+    url.hash = ""; // Cache matching ignores fragments, but not query strings.
+    return url;
+  };
+  const visit = (specifier, importer) => {
+    const url = resolve(specifier, importer);
+    if (!url || visited.has(url.href)) return;
+    visited.add(url.href);
+    expected.add(url.pathname + url.search);
+    let source;
+    try {
+      source = readSource(url);
+    } catch (error) {
+      throw new Error(`Unreadable local source ${url.href} imported by ${importer}`, { cause: error });
+    }
+    for (const dependency of moduleDependencies(source)) {
+      assert.ok(
+        /^(?:[./]|[a-z][a-z\d+.-]*:)/i.test(dependency),
+        `Unresolved bare module specifier ${dependency} in ${url.href}`,
+      );
+      visit(dependency, url.href);
+    }
+  };
+  // Match complete script elements so markup-like strings inside them are not
+  // mistaken for HTML entries. Attribute order and quoting are immaterial.
+  const tags = html.replace(/<!--[\s\S]*?-->/g, "").matchAll(
+    /<script\b([^>]*)>([\s\S]*?)<\/script\s*>|<link\b([^>]*)>/gi,
+  );
+  for (const tag of tags) {
+    const attributes = new Map();
+    const attributePattern = /([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    for (const match of (tag[1] ?? tag[3]).matchAll(attributePattern)) {
+      attributes.set(
+        match[1].toLowerCase(),
+        (match[2] ?? match[3] ?? match[4] ?? "").replace(/&amp;/g, "&"),
+      );
+    }
+    if (tag[3] !== undefined) {
+      if (
+        attributes.get("rel")?.toLowerCase().split(/\s+/).includes("stylesheet") &&
+        attributes.has("href")
+      ) {
+        const url = resolve(attributes.get("href"), documentUrl);
+        if (url) expected.add(url.pathname + url.search);
+      }
+    } else {
+      const type = (attributes.get("type") || "").toLowerCase();
+      if (!["", "module", "text/javascript", "application/javascript"].includes(type)) continue;
+      if (attributes.has("src")) visit(attributes.get("src"), documentUrl);
+      else if (type === "module") {
+        for (const dependency of moduleDependencies(tag[2])) visit(dependency, documentUrl);
+      }
+    }
+  }
+  return expected;
+}
+
+function assertPrecached(expected, files) {
+  const cached = new Set(files.map(cacheKey));
+  const missing = [...expected].filter((file) => !cached.has(file));
+  assert.deepEqual(missing, [], `Missing precache: ${missing.join(", ")}`);
+}
+
+function fixtureGraph(html, sources, documentUrl) {
+  return runtimeGraph(html, (url) => {
+    assert.ok(Object.hasOwn(sources, url.pathname), `Fixture source absent: ${url.pathname}`);
+    return sources[url.pathname];
+  }, documentUrl);
+}
+
+test("runtime graph handles production import forms, relative URLs, cycles and cache identity", () => {
+  const html = `
+    <!-- <script src="/ignored.js"></script> -->
+    <link href='../shell.css?v=1&amp;theme=dark#top' media="all" rel='alternate stylesheet'>
+    <script type="module" src="./main.js?v=2#start"></script>
+    <script SRC='../other.js' TYPE='module'></script>
+    <script type="module">import './inline.js';</script>
+    <script type="application/json" src="/data.json"></script>
+    <script src="https://cdn.test/external.js"></script>
+    <link rel="stylesheet" href="//cdn.test/external.css">
+  `;
+  const sources = {
+    "/ui/main.js": `
+      import {
+        value,
+      } from '/shared.js';
+      import defaultValue, { named as alias } from "../shared.js#again";
+      import * as all from './nested/child.js';
+      import './side.js';
+      export { value as renamed } from '../shared.js';
+      export * from './nested/child.js';
+      export * as namespace from './side.js';
+      import('./lazy.js?mode=1#fragment');
+      import('https://cdn.test/remote.js');
+    `,
+    "/ui/nested/child.js": `import '../main.js?v=2#cycle';`,
+    "/shared.js": `export const value = 1;`,
+    "/ui/side.js": "",
+    "/ui/lazy.js": "",
+    "/other.js": `import './shared.js';`,
+    "/ui/inline.js": "",
+  };
+  const graph = fixtureGraph(html, sources, `${shellOrigin}/ui/index.html`);
+  assert.deepEqual([...graph].sort(), [
+    "/shell.css?v=1&theme=dark", "/ui/main.js?v=2", "/shared.js",
+    "/ui/nested/child.js", "/ui/side.js", "/ui/lazy.js?mode=1", "/other.js", "/ui/inline.js",
+  ].sort());
+  assertPrecached(graph, [...graph].map((path) => `${shellOrigin}${path}#ignored`));
+  assert.throws(
+    () => assertPrecached(graph, [...graph].map((path) => path.split("?")[0])),
+    /Missing precache:.*\?v=1/,
+  );
+});
+
+test("dependency extraction ignores comments, strings, templates, regexes and import.meta", () => {
+  const source = [
+    `// import '/comment.js';`,
+    `/* export * from '/comment-block.js'; */`,
+    `const text = "import '/string.js'";`,
+    "const template = `export * from '/template.js'`;",
+    String.raw`const regex = /import '\/regex.js'/;`,
+    String.raw`const factory = () => /export * from '\/arrow-regex.js'/;`,
+    `object?.import('./optional-method.js');`,
+    `const escaped = 'it\\'s an import "./escaped.js"';`,
+    `const path = import.meta.url;`,
+    `object.import('./method.js');`,
+    `import './real.js';`,
+  ].join("\n");
+  assert.deepEqual(moduleDependencies(source), ["./real.js"]);
+});
+
+test("template interpolations contribute reachable imports while template text stays inert", () => {
+  const graph = fixtureGraph('<script type="module" src="/entry.js"></script>', {
+    "/entry.js": [
+      "const text = `import('./ghost.js') ${import('./lazy.js')}`;",
+      "const nested = `outer ${({ value: `inner ${import('./nested.js')}` }).value}`;",
+      String.raw`const escaped = ` + "`" + String.raw`\${import('./escaped-ghost.js')}` + "`;",
+    ].join("\n"),
+    "/lazy.js": "",
+    "/nested.js": "",
+  });
+  assert.deepEqual([...graph], ["/entry.js", "/lazy.js", "/nested.js"]);
+  assertPrecached(graph, [...graph]);
+  for (const omitted of ["/lazy.js", "/nested.js"]) {
+    assert.throws(
+      () => assertPrecached(graph, [...graph].filter((file) => file !== omitted)),
+      (error) => {
+        assert.match(error.message, /Missing precache:/);
+        assert.ok(error.message.includes(omitted));
+        return true;
+      },
+    );
+  }
+});
+
+test("computed dynamic import arguments fail explicitly instead of auditing a prefix", () => {
+  for (const argument of ["'./lazy.js' + '?v=2'", "path", "`./lazy.js`", "'./lazy.js'.trim()"]) {
+    assert.throws(
+      () => fixtureGraph('<script src="/entry.js"></script>', {
+        "/entry.js": `import(${argument});`,
+        "/lazy.js": "",
+      }),
+      /Unsupported computed dynamic import: expected a complete literal specifier/,
+      argument,
+    );
+  }
+  assert.deepEqual(moduleDependencies("import('./lazy.js?v=2');"), ["./lazy.js?v=2"]);
+});
+
+test("regexes after control conditions stay inert while subsequent imports are found", () => {
+  const source = [
+    String.raw`if (ready) /import('ghost.js')/.test(value);`,
+    String.raw`if (check(value)) /import('nested-ghost.js')/.test(value);`,
+    String.raw`while (ready) /import('loop-ghost.js')/.test(value);`,
+    `import './real.js';`,
+  ].join("\n");
+  assert.deepEqual(moduleDependencies(source), ["./real.js"]);
+  assert.deepEqual(
+    [...fixtureGraph('<script src="/entry.js"></script>', {
+      "/entry.js": source,
+      "/real.js": "",
+    })],
+    ["/entry.js", "/real.js"],
+  );
+});
+
+test("each supported import and re-export form independently contributes a dependency", () => {
+  const forms = [
+    `import './dependency.js';`,
+    `import defaultValue from './dependency.js';`,
+    `import {\n value as renamed,\n} from './dependency.js';`,
+    `import defaultValue, { value } from './dependency.js';`,
+    `import * as namespace from './dependency.js';`,
+    `export { value } from './dependency.js';`,
+    `export * from './dependency.js';`,
+    `export * as namespace from './dependency.js';`,
+    `import('./dependency.js');`,
+  ];
+  for (const source of forms) {
+    assert.deepEqual(moduleDependencies(source), ["./dependency.js"], source);
+  }
+});
+
+test("new HTML entries and transitive modules must both be precached", () => {
+  const sources = {
+    "/main.js": `import './nested/child.js';`,
+    "/nested/child.js": `export { value } from '../new-dependency.js';`,
+    "/new-dependency.js": `export const value = 1;`,
+    "/second.js": "",
+  };
+  const initial = fixtureGraph('<script src="/main.js" type="module"></script>', {
+    ...sources, "/nested/child.js": "",
+  });
+  assertPrecached(initial, [...initial]);
+  const expanded = fixtureGraph(`
+    <script src="/main.js" type="module"></script>
+    <script type="module" src="/second.js"></script>
+  `, sources);
+  assert.throws(() => assertPrecached(expanded, [...initial]), (error) => {
+    assert.match(error.message, /Missing precache:/);
+    assert.match(error.message, /\/new-dependency\.js/);
+    assert.match(error.message, /\/second\.js/);
+    return true;
+  });
+});
+
+test("unreadable reachable sources fail explicitly rather than disappearing from the graph", () => {
+  assert.throws(() => fixtureGraph('<script src="/entry.js"></script>', {
+    "/entry.js": `import './missing.js';`,
+  }), /Unreadable local source https:\/\/card-reader\.test\/missing\.js imported by https:\/\/card-reader\.test\/entry\.js/);
+  assert.throws(() => fixtureGraph('<script src="/missing-entry.js"></script>', {}),
+    /Unreadable local source.*missing-entry\.js/);
+});
+
 test("install precaches imported setup modules for offline fetch and preserves them on activation", async () => {
   const harness = discoveryHarness({ fetch: async () => { throw new Error("offline"); } });
   await harness.storage.open("card-reader-app-shell-v12");
   await harness.storage.open("card-reader-deck-assets-v3");
   await harness.storage.open("unrelated");
   await harness.dispatch("install");
-  // Include transitive imports, not only the new renderer entry point.
-  const modules = ["/styles.css", "/app.js", "/chosen-cards-ui.js", "/reading-draft.js", "/reading-validation.js", "/deck-cache.js", "/app-core.js", "/app-ui.js", "/app-share.js"];
-  for (const module of modules) assert.ok(harness.shellFiles.includes(module), module);
+  const modules = runtimeGraph(
+    readFileSync(new URL("./index.html", import.meta.url), "utf8"),
+    (url) => readFileSync(new URL(`.${url.pathname}`, import.meta.url), "utf8"),
+  );
+  assertPrecached(modules, harness.shellFiles);
+  const missingModule = "/reading-validation.js";
+  assert.ok(modules.has(missingModule), "negative control must be reachable");
+  assert.throws(
+    () => assertPrecached(modules, harness.shellFiles.filter((file) => file !== missingModule)),
+    /Missing precache: \/reading-validation\.js/,
+  );
   await harness.dispatch("activate");
   assert.equal(harness.stores.has("card-reader-app-shell-v12"), false);
   assert.deepEqual(harness.operations, ["claim"]);
