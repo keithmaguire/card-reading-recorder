@@ -15,7 +15,12 @@ import {
   sanitizeFilename,
 } from "/app-core.js";
 import { buildSharePreviewMarkup, createShareContent } from "/app-share.js";
-import { createReadingDraft, changeSelectionMode } from "/reading-draft.js";
+import {
+  createReadingDraft,
+  changeSelectionMode,
+  changeDraftDeck,
+  changeDraftCount,
+} from "/reading-draft.js";
 import { cacheDeckForOffline, DECK_CACHE_NAME, findCachedDeckIds } from "/deck-cache.js";
 import {
   computeFittedStripLayout,
@@ -114,7 +119,7 @@ async function bootstrap() {
 
   registerServiceWorker();
 
-  window.addEventListener("popstate", renderCurrentRoute);
+  window.addEventListener("popstate", () => renderCurrentRoute(false));
   window.addEventListener("online", () => {
     appState.network = "online";
     renderCurrentRoute(true);
@@ -245,7 +250,15 @@ function renderCurrentRoute(preserveScroll = false) {
       bindHome();
       break;
     case "new":
-      if (!preserveScroll) appState.draft.question = "";
+      if (!preserveScroll) {
+        appState.draft = {
+          ...appState.draft,
+          question: "",
+          selectionMode: "random",
+          chosenCardIds: [],
+          gallerySearch: "",
+        };
+      }
       app.innerHTML = renderNew();
       bindNew();
       break;
@@ -614,7 +627,9 @@ function bindNew() {
     el.addEventListener("click", () => {
       const deckId = el.getAttribute("data-deck-id");
       if (!deckId) return;
-      appState.draft.deckId = deckId;
+      if (deckId !== appState.draft.deckId) {
+        appState.draft = changeDraftDeck(appState.draft, deckId);
+      }
       document.querySelectorAll(".deck-tile").forEach((t) => {
         const isThis = t.getAttribute("data-deck-id") === deckId;
         t.classList.toggle("selected", isThis);
@@ -627,7 +642,9 @@ function bindNew() {
   document.querySelectorAll(".count-btn").forEach((el) => {
     el.addEventListener("click", () => {
       const count = clampCardCount(el.getAttribute("data-count"));
-      appState.draft.cardCount = count;
+      if (count !== appState.draft.cardCount) {
+        appState.draft = changeDraftCount(appState.draft, count);
+      }
       document.querySelectorAll(".count-btn").forEach((b) => {
         const isThis = Number(b.getAttribute("data-count")) === count;
         b.classList.toggle("selected", isThis);

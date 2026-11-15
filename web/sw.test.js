@@ -72,6 +72,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "card-reader-app-shell-v1",
     "card-reader-app-shell-v3",
     "card-reader-app-shell-v4",
+    "card-reader-app-shell-v5",
     "card-reader-deck-assets-v1",
     "card-reader-deck-assets-v2",
     "app-shell-v1",
@@ -81,7 +82,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "deck-assets-v2",
   ];
   const preserved = [
-    "card-reader-app-shell-v5",
+    "card-reader-app-shell-v6",
     "card-reader-deck-assets-v3",
     "another-app-cache",
     "app-shell-v4",
@@ -101,7 +102,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
 
 test("activation claims clients when there are no obsolete caches", async () => {
   const harness = createServiceWorkerHarness({
-    cacheNames: ["card-reader-app-shell-v5", "card-reader-deck-assets-v3", "unrelated"],
+    cacheNames: ["card-reader-app-shell-v6", "card-reader-deck-assets-v3", "unrelated"],
   });
 
   await harness.dispatch("activate");

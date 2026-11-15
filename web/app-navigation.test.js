@@ -5,42 +5,128 @@ import { createContext, runInContext } from "node:vm";
 import { parseRoute } from "./app-core.js";
 import { createReadingDraft } from "./reading-draft.js";
 
-// Exercise the entry point's route handling without bootstrapping browser I/O.
+// Exercise the entry point's route handling and real bootstrap event bindings
+// without browser I/O.
 const source = readFileSync(new URL("./app.js", import.meta.url), "utf8")
   .replace(/^import[\s\S]*?from ["'][^"']+["'];\n/gm, "")
   .replace(/\nbootstrap\(\);\s*$/, "\n");
 
-function newReadingPage() {
+async function newReadingPage({ cacheDeckForOffline = async () => {} } = {}) {
   const app = { innerHTML: "" };
+  const listeners = new Map();
+  const window = {
+    location: { pathname: "/new" }, scrollY: 0, scrollTo() {},
+    addEventListener(type, listener) { listeners.set(type, listener); },
+  };
   const context = createContext({
     navigator: { onLine: true },
     parseRoute,
     createReadingDraft,
+    findCachedDeckIds: async () => new Set(),
+    cacheDeckForOffline,
+    clampCardCount: Number,
+    normalizeStoredReadings: (readings) => readings,
     document: { getElementById: () => app, body: { classList: { toggle() {} } } },
-    window: { location: { pathname: "/new" }, scrollY: 0, scrollTo() {} },
+    window,
     requestAnimationFrame(callback) { callback(); },
   });
   runInContext(source, context);
-  runInContext(`
+  const run = (js) => runInContext(js, context);
+  run(`
     renderNew = () => appState.draft.question;
+    renderHome = () => "Home";
     bindNew = () => {};
+    bindHome = () => {};
+    bindHeaderNavigation = () => {};
     syncHeaderNavigation = () => {};
     queueResponsiveStripSync = () => {};
-    appState.draft.question = "Keep this question";
-  `, context);
-  return { app, context };
+    storage.saveCachedDecks = () => {};
+    loadDecks = async () => { appState.decks = [{ id: "deck" }]; };
+  `);
+  await run("bootstrap()");
+  run(`
+    Object.assign(appState.draft, {
+      question: "Keep this question", deckId: "deck", cardCount: 5,
+      selectionMode: "choose", chosenCardIds: ["three", "one"],
+      gallerySearch: "Keep search", drawnCards: ["existing"],
+      revealed: { existing: true }, interpretationText: "Keep interpretation",
+      interpretationDirty: true,
+    });
+  `);
+  const draft = () => JSON.parse(run("JSON.stringify(appState.draft)"));
+  return { app, run, draft, window, listeners };
 }
 
-test("cache-progress and network rerenders retain the new-reading question", () => {
-  const { app, context } = newReadingPage();
-  runInContext("renderCurrentRoute(true)", context);
-  assert.equal(app.innerHTML, "Keep this question");
-  assert.equal(runInContext("appState.draft.question", context), "Keep this question");
+function freshDraft(before) {
+  return {
+    ...before,
+    question: "",
+    selectionMode: "random",
+    chosenCardIds: [],
+    gallerySearch: "",
+  };
+}
+
+test("preserving and network rerenders retain all valid new-reading inputs", async () => {
+  const h = await newReadingPage();
+  const before = h.draft();
+  h.run("renderCurrentRoute(true)");
+  assert.equal(h.app.innerHTML, before.question);
+  assert.deepEqual(h.draft(), before);
+  for (const event of ["offline", "online"]) {
+    h.listeners.get(event)({ type: event });
+    assert.equal(h.run("appState.network"), event);
+    assert.equal(h.app.innerHTML, before.question);
+    assert.deepEqual(h.draft(), before);
+  }
 });
 
-test("fresh navigation to New Reading still clears the previous question", () => {
-  const { app, context } = newReadingPage();
-  runInContext("renderCurrentRoute()", context);
-  assert.equal(app.innerHTML, "");
-  assert.equal(runInContext("appState.draft.question", context), "");
+test("cacheDeckAssets preserves all new-reading inputs during caching and completion", { timeout: 2000 }, async () => {
+  let signalStarted;
+  const started = new Promise((resolve) => { signalStarted = resolve; });
+  let finishCache;
+  const pendingCache = new Promise((resolve) => { finishCache = resolve; });
+  const h = await newReadingPage({
+    cacheDeckForOffline: () => {
+      signalStarted();
+      return pendingCache;
+    },
+  });
+  h.window.caches = {};
+  const before = h.draft();
+  assert.equal(h.run('appState.cachedDeckIds.has("deck")'), false);
+  h.app.innerHTML = "Awaiting cache rerender";
+  const caching = h.run('cacheDeckAssets("deck")');
+  await started;
+  try {
+    assert.equal(h.run('appState.deckCacheStatus.deck'), "caching");
+    assert.equal(h.app.innerHTML, before.question);
+    assert.deepEqual(h.draft(), before);
+  } finally {
+    finishCache();
+    await caching;
+  }
+  assert.equal(h.run('appState.deckCacheStatus.deck'), "cached");
+  assert.equal(h.run('appState.cachedDeckIds.has("deck")'), true);
+  assert.deepEqual(h.draft(), before);
+});
+
+test("fresh New Reading resets setup while retaining deck/count and runtime fields", async () => {
+  const h = await newReadingPage();
+  const before = h.draft();
+  h.run("renderCurrentRoute()");
+  assert.equal(h.app.innerHTML, "");
+  assert.deepEqual(h.draft(), freshDraft(before));
+});
+
+test("popstate entry from another page starts a fresh New Reading", async () => {
+  const h = await newReadingPage();
+  const before = h.draft();
+  h.window.location.pathname = "/";
+  h.run("renderCurrentRoute()");
+  assert.equal(h.app.innerHTML, "Home");
+  h.window.location.pathname = "/new";
+  h.listeners.get("popstate")({ type: "popstate", state: {} });
+  assert.equal(h.app.innerHTML, "");
+  assert.deepEqual(h.draft(), freshDraft(before));
 });

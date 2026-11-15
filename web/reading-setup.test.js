@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import * as core from "./app-core.js";
-import { createReadingDraft, changeSelectionMode } from "./reading-draft.js";
+import {
+  createReadingDraft,
+  changeSelectionMode,
+  changeDraftDeck,
+  changeDraftCount,
+} from "./reading-draft.js";
 
 const source = readFileSync(new URL("./app.js", import.meta.url), "utf8")
   .replace(/^import[\s\S]*?from ["'][^"']+["'];\n/gm, "")
@@ -52,7 +57,7 @@ function setup({ cache = async () => {} } = {}) {
     body: { classList: { toggle() {} } },
   };
   const context = createContext({
-    ...core, createReadingDraft, changeSelectionMode, document,
+    ...core, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, document,
     navigator: { onLine: true },
     window: { location: { pathname: "/new" }, scrollY: 0, scrollTo() {} },
     requestAnimationFrame(fn) { fn(); },
@@ -71,7 +76,7 @@ function setup({ cache = async () => {} } = {}) {
     navigate = recordNavigation;
     closeSharedViewer = () => {};
     buildInterpretationDraft = () => "interpretation";
-    appState.decks = [{ id: "deck", cards: [] }];
+    appState.decks = [{ id: "deck", cards: [] }, { id: "other-deck", cards: [] }];
   `, context);
   const run = (js) => runInContext(js, context);
   const rerender = () => run("renderCurrentRoute(true)");
@@ -117,7 +122,7 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   const h = setup();
   await h.ready();
   await h.document.querySelectorAll(".count-btn")[4].emit("click");
-  h.run('appState.draft.drawnCards = ["existing"]; appState.draft.chosenCardIds = ["one"]');
+  h.run('appState.draft.drawnCards = ["existing"]; appState.draft.chosenCardIds = ["one"]; appState.draft.gallerySearch = "Keep search"');
   const before = selection(h);
   await h.mode("random").emit("click");
   assert.equal(h.run("appState.draft.chosenCardIds.length"), 1);
@@ -125,6 +130,7 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   assert.equal(h.run("appState.draft.chosenCardIds.length"), 0);
   assert.equal(selection(h), before);
   assert.equal(h.run("appState.draft.drawnCards[0]"), "existing");
+  assert.equal(h.run("appState.draft.gallerySearch"), "Keep search");
   assert.equal(h.mode("choose").getAttribute("aria-pressed"), "true");
   assert.equal(h.mode("random").getAttribute("aria-pressed"), "false");
   assert.equal(h.mode("choose").classList.contains("selected"), true);
@@ -146,6 +152,7 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   await h.mode("random").emit("click");
   assert.equal(selection(h), before);
   assert.equal(h.run("appState.draft.chosenCardIds.length"), 0);
+  assert.equal(h.run("appState.draft.gallerySearch"), "Keep search");
   assert.equal(h.get("start-draw").disabled, false);
   assert.equal(h.get("start-draw").textContent, "Draw cards");
   assert.equal(h.get("start-draw").getAttribute("aria-describedby"), undefined);
@@ -160,6 +167,72 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   assert.equal(visible(h, "chosen"), true);
   assert.match(h.get("home-step-chosen").querySelector("p").textContent, /Choose 3 cards.*not available yet/);
   assert.equal(h.get("start-draw").disabled, true);
+});
+
+function populateDraft(h) {
+  h.run(`
+    Object.assign(appState.draft, {
+      question: "Keep this question", deckId: "deck", cardCount: 3,
+      selectionMode: "choose", chosenCardIds: ["three", "one", "two"],
+      gallerySearch: "Keep search", drawnCards: ["existing"],
+      revealed: { existing: true }, interpretationText: "Keep interpretation",
+      interpretationDirty: true,
+    });
+  `);
+  h.rerender();
+}
+
+function draft(h) {
+  return JSON.parse(h.run("JSON.stringify(appState.draft)"));
+}
+
+test("mode transitions preserve every unrelated field and same-mode clicks retain the draft", async () => {
+  const h = setup();
+  populateDraft(h);
+  const before = draft(h);
+  for (const mode of ["choose", "random", "choose"]) {
+    h.run("globalThis.previousDraft = appState.draft");
+    const sameMode = draft(h).selectionMode === mode;
+    const expected = sameMode ? draft(h) : { ...before, selectionMode: mode, chosenCardIds: [] };
+    await h.mode(mode).emit("click");
+    assert.equal(h.run("appState.draft === previousDraft"), sameMode);
+    assert.deepEqual(draft(h), expected);
+  }
+});
+
+test("deck changes clear only choices/search and same-deck clicks retain the draft", async () => {
+  const h = setup();
+  populateDraft(h);
+  const before = draft(h);
+  h.run("globalThis.previousDraft = appState.draft");
+  await h.document.querySelectorAll(".deck-tile")[0].emit("click");
+  assert.equal(h.run("appState.draft === previousDraft"), true);
+  assert.deepEqual(draft(h), before);
+
+  await h.document.querySelectorAll(".deck-tile")[1].emit("click");
+  assert.equal(h.run("appState.draft === previousDraft"), false);
+  assert.deepEqual(draft(h), {
+    ...before, deckId: "other-deck", chosenCardIds: [], gallerySearch: "",
+  });
+  assert.equal(h.document.querySelectorAll(".deck-tile")[1].getAttribute("aria-pressed"), "true");
+  assert.equal(h.document.querySelectorAll(".deck-tile")[0].getAttribute("aria-pressed"), "false");
+});
+
+test("count increases and decreases retain ordered choices/search and unrelated fields", async () => {
+  const h = setup();
+  populateDraft(h);
+  const before = draft(h);
+  for (const count of [3, 5, 2, 2]) {
+    h.run("globalThis.previousDraft = appState.draft");
+    const sameCount = draft(h).cardCount === count;
+    await h.document.querySelectorAll(".count-btn")[count - 1].emit("click");
+    assert.equal(h.run("appState.draft === previousDraft"), sameCount);
+    assert.deepEqual(draft(h), { ...before, cardCount: count });
+    assert.equal(h.document.querySelectorAll(".count-btn")[count - 1].getAttribute("aria-pressed"), "true");
+    assert.equal(h.get("start-draw").disabled, true);
+  }
+  h.rerender();
+  assert.deepEqual(draft(h), { ...before, cardCount: 2 });
 });
 
 test("Choose mode blocks both start button dispatch and Enter without caching or drawing", async () => {
