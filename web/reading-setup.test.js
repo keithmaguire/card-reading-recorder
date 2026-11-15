@@ -10,6 +10,7 @@ import {
   createReadingDraft,
   addChosenCard,
   removeChosenCard,
+  moveChosenCard,
   changeSelectionMode,
   changeDraftDeck,
   changeDraftCount,
@@ -91,7 +92,7 @@ function setup({ cache = async () => {} } = {}) {
     body: { classList: { toggle() {} } },
   };
   const context = createContext({
-    ...core, validateReadingSetup, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, document,
+    ...core, validateReadingSetup, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, moveChosenCard, document,
     renderChosenCards, renderChosenGallery, renderChosenSelection, renderCardGrid,
     crypto: { randomUUID: () => "saved-reading" },
     localStorage: { setItem() {} },
@@ -419,6 +420,126 @@ function chosenButton(h, id, remove = false) {
     .find((button) => button.getAttribute(remove ? "data-remove-chosen-card-id" : "data-choose-card-id") === id);
 }
 
+function moveButton(h, id, offset) {
+  return h.get("chosen-selection").querySelectorAll("[data-move-chosen-card-id]")
+    .find((button) => button.getAttribute("data-move-chosen-card-id") === id && Number(button.getAttribute("data-move-offset")) === offset);
+}
+
+for (const [id, offset, expected] of [
+  ["three", 1, ["one", "three", "two"]],
+  ["one", -1, ["one", "three", "two"]],
+  ["one", 1, ["three", "two", "one"]],
+  ["two", -1, ["three", "two", "one"]],
+]) {
+  test(`moving ${id} by ${offset} swaps adjacent cards immutably through search and rerenders`, async () => {
+    const h = setup();
+    populateDraft(h);
+    const search = h.get("chosen-search");
+    const gallery = h.get("chosen-gallery");
+    const summary = h.get("chosen-selection");
+    const assertPositions = (ids) => {
+      const rows = h.get("chosen-selection").querySelectorAll("li");
+      assert.deepEqual(rows.map((row) => row.getAttribute("data-card-id")), ids);
+      rows.forEach((row, index) => {
+        assert.match(row.textContent, new RegExp(`Position ${index + 1}:`));
+        assert.equal(moveButton(h, ids[index], -1).disabled, index === 0);
+        assert.equal(moveButton(h, ids[index], 1).disabled, index === ids.length - 1);
+        assert.equal(chosenButton(h, ids[index], true).disabled, false);
+        const card = chosenButton(h, ids[index]);
+        if (card) assert.match(card.getAttribute("aria-label"), new RegExp(`Selected position ${index + 1}$`));
+      });
+    };
+    assertPositions(["three", "one", "two"]);
+    const before = draft(h);
+    h.run("globalThis.previousDraft = appState.draft");
+    assert.equal(moveButton(h, id, offset).disabled, false);
+    await moveButton(h, id, offset).emit("click");
+    assert.equal(h.run("appState.draft === previousDraft"), false);
+    assert.deepEqual(JSON.parse(h.run("JSON.stringify(previousDraft)")), before);
+    assert.deepEqual(draft(h), { ...before, chosenCardIds: expected });
+    assert.equal(h.get("chosen-search"), search);
+    assert.equal(h.get("chosen-gallery"), gallery);
+    assert.equal(h.get("chosen-selection"), summary);
+    assert.equal(search.value, "Keep search");
+    assert.match(gallery.textContent, /No cards match/);
+    assertPositions(expected);
+    for (const value of ["Moon", "", "no results"]) {
+      search.value = value;
+      await search.emit("input");
+      assert.deepEqual(draft(h).chosenCardIds, expected);
+      assertPositions(expected);
+    }
+    h.rerender();
+    assert.equal(h.get("chosen-search").value, "no results");
+    assertPositions(expected);
+    assert.equal(h.get("start-draw").disabled, false);
+    await chosenButton(h, id, true).emit("click");
+    assert.deepEqual(draft(h).chosenCardIds, expected.filter((chosen) => chosen !== id));
+    assert.equal(h.get("start-draw").disabled, true);
+  });
+}
+
+test("chained moves remain bound after summary replacement, filtering and rerendering", async () => {
+  const h = setup();
+  populateDraft(h);
+  const names = { one: "The Sun", two: "The Moon", three: "Star" };
+  const assertPositions = (ids) => {
+    assert.deepEqual(draft(h).chosenCardIds, ids);
+    const rows = h.get("chosen-selection").querySelectorAll("li");
+    assert.deepEqual(rows.map((row) => row.getAttribute("data-card-id")), ids);
+    rows.forEach((row, index) => {
+      assert.equal(row.querySelector("span").textContent, `Position ${index + 1}: ${names[ids[index]]}`);
+      assert.equal(moveButton(h, ids[index], -1).disabled, index === 0);
+      assert.equal(moveButton(h, ids[index], 1).disabled, index === ids.length - 1);
+    });
+  };
+  assertPositions(["three", "one", "two"]);
+  let previousButton;
+  for (const expected of [["one", "three", "two"], ["one", "two", "three"]]) {
+    const button = moveButton(h, "three", 1);
+    assert.notEqual(button, previousButton);
+    assert.equal(button.disabled, false);
+    await button.emit("click");
+    assertPositions(expected);
+    previousButton = button;
+  }
+  const search = h.get("chosen-search");
+  search.value = "Moon";
+  await search.emit("input");
+  assert.deepEqual(h.get("chosen-gallery").querySelectorAll("button")
+    .map((button) => button.getAttribute("data-choose-card-id")), ["two"]);
+  assertPositions(["one", "two", "three"]);
+  h.rerender();
+  assert.equal(h.get("chosen-search").value, "Moon");
+  assertPositions(["one", "two", "three"]);
+  const earlier = moveButton(h, "three", -1);
+  assert.equal(earlier.disabled, false);
+  await earlier.emit("click");
+  assertPositions(["one", "three", "two"]);
+});
+
+test("boundary moves are no-ops and over-count moves preserve invalid Start state", async () => {
+  const h = setup();
+  populateDraft(h);
+  const before = draft(h);
+  h.run("globalThis.previousDraft = appState.draft");
+  for (const [id, offset] of [["three", -1], ["two", 1]]) {
+    assert.equal(moveButton(h, id, offset).disabled, true);
+    await moveButton(h, id, offset).emit("click"); // synthetic dispatch also cannot cross a boundary
+    assert.equal(h.run("appState.draft === previousDraft"), true);
+    assert.deepEqual(draft(h), before);
+  }
+  await h.document.querySelectorAll(".count-btn")[0].emit("click");
+  assert.equal(h.get("start-draw").disabled, true);
+  assert.equal(moveButton(h, "one", 1).disabled, false);
+  await moveButton(h, "one", 1).emit("click");
+  assert.deepEqual(draft(h).chosenCardIds, ["three", "two", "one"]);
+  assert.equal(h.get("start-draw").disabled, true);
+  assert.match(h.get("setup-validation").textContent, /Too many cards selected.*Remove/);
+  await h.get("start-draw").emit("click");
+  assert.deepEqual(h.calls, { cache: 0, draw: 0, routes: [] });
+});
+
 for (const removed of ["three", "one", "two"]) {
   test(`removing ${removed} compacts every position and re-adds at the end even through filtering`, async () => {
     const h = setup();
@@ -678,7 +799,7 @@ test("validation guidance remains accessible through corrections and preserving 
   h.rerender();
   assert.deepEqual(draft(h).chosenCardIds, ["one", "two", "three"]);
   assertValidationAccessible();
-  await h.get("chosen-selection").querySelectorAll("button")[0].emit("click");
+  await h.get("chosen-selection").querySelectorAll("[data-remove-chosen-card-id]")[0].emit("click");
   assert.match(h.get("setup-validation").textContent, /Too few cards/);
   assertValidationAccessible();
   await h.mode("random").emit("click");
@@ -890,6 +1011,11 @@ for (const count of [1, 7]) {
       await h.mode("choose").emit("click");
       const ids = Array.from({ length: count }, (_, i) => `chosen-${7 - i}`);
       for (const id of ids) await chosenButton(h, id).emit("click");
+      if (count > 1) {
+        await moveButton(h, ids[0], 1).emit("click");
+        [ids[0], ids[1]] = [ids[1], ids[0]];
+        assert.deepEqual(draft(h).chosenCardIds, ids);
+      }
       h.run(`appState.viewer = { kind: "browse", index: 0, readingId: "old" };
         appState.draft.interpretationDirty = true; appState.draft.interpretationText = "old";
         appState.decks[0].cards[7].name = "Current loaded name"; drawEntranceDone = true;

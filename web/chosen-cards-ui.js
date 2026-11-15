@@ -38,6 +38,8 @@ export function renderChosenSelection(deck, draft) {
   const selection = chosenCards.map((card, index) => `
     <li class="chosen-selection-item" data-card-id="${escapeHtml(card.id)}">
       <span class="chosen-selection-name">Position ${index + 1}: ${escapeHtml(card.name)}</span>
+      <button type="button" class="secondary" data-move-chosen-card-id="${escapeHtml(card.id)}" data-move-offset="-1" aria-label="Move ${escapeHtml(card.name)} earlier from position ${index + 1}"${index === 0 ? " disabled" : ""}>Earlier</button>
+      <button type="button" class="secondary" data-move-chosen-card-id="${escapeHtml(card.id)}" data-move-offset="1" aria-label="Move ${escapeHtml(card.name)} later from position ${index + 1}"${index === chosenCards.length - 1 ? " disabled" : ""}>Later</button>
       <button type="button" class="secondary" data-remove-chosen-card-id="${escapeHtml(card.id)}" aria-label="Remove ${escapeHtml(card.name)} from position ${index + 1}">Remove</button>
     </li>
   `.trim()).join("");
@@ -45,7 +47,7 @@ export function renderChosenSelection(deck, draft) {
   return {
     html: selection,
     empty: chosenCards.length ? "" : "No cards selected yet.",
-    help: `${chosenCards.length} of ${draft.cardCount} cards selected. Choose cards in reading order. Selected positions appear on each card; remove cards below.`,
+    help: `${chosenCards.length} of ${draft.cardCount} cards selected. Choose cards in reading order. Selected positions appear on each card; move cards earlier or later, or remove them below.`,
   };
 }
 

@@ -102,7 +102,27 @@ for (let count = 1; count <= 7; count += 1) {
       assert.ok(button.includes(`Selected position ${index + 1}`));
       assert.ok(html.includes(`data-remove-chosen-card-id="${id}" aria-label="Remove Card ${Number(id.slice(5))} from position ${index + 1}"`));
     }
-    assert.doesNotMatch(html, /disabled|tabindex="-1"|onclick=/);
+    for (const button of galleryButtons(html)) assert.doesNotMatch(button[0], /disabled/);
+    for (const button of html.matchAll(/<button\b[^>]*data-remove-chosen-card-id="[^"]*"[^>]*>/g)) assert.doesNotMatch(button[0], /disabled/);
+    assert.doesNotMatch(html, /tabindex="-1"|onclick=/);
+  });
+}
+
+for (const [ids, count] of [[[], 3], [["card-2"], 3], [["card-7", "card-2", "card-5"], 3], [["card-7", "card-2", "card-5"], 1]]) {
+  test(`movement controls use selected-list boundaries for ${ids.length} of ${count} cards`, () => {
+    const html = renderChosenCards(deck, { ...draft, chosenCardIds: ids, cardCount: count });
+    const moves = [...html.matchAll(/<button\b[^>]*data-move-chosen-card-id="([^"]*)" data-move-offset="(-?1)"[^>]*>(Earlier|Later)<\/button>/g)];
+    assert.equal(moves.length, ids.length * 2);
+    for (const [index, id] of ids.entries()) {
+      const name = deck.cards.find((card) => card.id === id).name;
+      for (const offset of [-1, 1]) {
+        const button = moves.find((match) => match[1] === id && Number(match[2]) === offset)[0];
+        assert.match(button, /type="button"/);
+        assert.ok(button.includes(`aria-label="Move ${name} ${offset === -1 ? "earlier" : "later"} from position ${index + 1}"`));
+        assert.equal(/ disabled/.test(button), offset === -1 ? index === 0 : index === ids.length - 1);
+      }
+    }
+    for (const button of html.matchAll(/<button\b[^>]*data-remove-chosen-card-id="[^"]*"[^>]*>/g)) assert.doesNotMatch(button[0], /disabled/);
   });
 }
 
@@ -193,6 +213,8 @@ test("escapes search, card identities, names and image attributes", () => {
   assert.ok(html.includes(`data-choose-card-id="${escaped}"`));
   assert.ok(html.includes(`data-card-id="${escaped}"`));
   assert.ok(html.includes(`data-remove-chosen-card-id="${escaped}"`));
+  assert.ok(html.includes(`data-move-chosen-card-id="${escaped}" data-move-offset="-1" aria-label="Move ${escaped} earlier from position 1"`));
+  assert.ok(html.includes(`data-move-chosen-card-id="${escaped}" data-move-offset="1" aria-label="Move ${escaped} later from position 1"`));
   assert.ok(html.includes(`src="/cards/${escaped}.jpg"`));
   assert.ok(html.includes(`alt="${escaped}"`));
   assert.ok(html.includes(`aria-label="${escaped} — Selected position 1"`));

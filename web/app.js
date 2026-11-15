@@ -21,6 +21,7 @@ import {
   createReadingDraft,
   addChosenCard,
   removeChosenCard,
+  moveChosenCard,
   changeSelectionMode,
   changeDraftDeck,
   changeDraftCount,
@@ -489,7 +490,7 @@ function bindHome() {
 function renderChosenSetup() {
   const deck = appState.decks.find((deck) => deck.id === appState.draft.deckId);
   return `
-    <p id="chosen-availability" role="status">Choose ${appState.draft.cardCount} cards in reading order; remove cards below to change your selection.</p>
+    <p id="chosen-availability" role="status">Choose ${appState.draft.cardCount} cards in reading order; move cards earlier or later, or remove them below to change your selection.</p>
     ${appState.draft.selectionMode === "choose" && deck ? renderChosenCards(deck, appState.draft) : ""}
   `;
 }
@@ -662,7 +663,7 @@ function bindNew() {
     document.getElementById("chosen-selection-empty").textContent = selection.empty;
     const summary = document.getElementById("chosen-selection");
     summary.innerHTML = selection.html;
-    summary.querySelectorAll("button").forEach((button) => {
+    summary.querySelectorAll("[data-remove-chosen-card-id]").forEach((button) => {
       button.setAttribute("aria-describedby", "setup-validation chosen-availability");
       button.addEventListener("click", () => {
         const next = removeChosenCard(appState.draft, button.getAttribute("data-remove-chosen-card-id"));
@@ -670,6 +671,15 @@ function bindNew() {
         appState.draft = next;
         refreshChosenSelection(deck);
         document.getElementById("chosen-availability").textContent = "Card removed. Choose cards in reading order.";
+      });
+    });
+    summary.querySelectorAll("[data-move-chosen-card-id]").forEach((button) => {
+      button.setAttribute("aria-describedby", "setup-validation chosen-availability");
+      button.addEventListener("click", () => {
+        const next = moveChosenCard(appState.draft, button.getAttribute("data-move-chosen-card-id"), Number(button.getAttribute("data-move-offset")));
+        if (next === appState.draft) return;
+        appState.draft = next;
+        refreshChosenSelection(deck);
       });
     });
   };
