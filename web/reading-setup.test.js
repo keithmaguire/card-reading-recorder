@@ -205,7 +205,7 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   assert.equal(h.get("start-draw").disabled, true);
   assert.equal(visible(h, "chosen"), true);
   assert.equal(h.get("start-draw").getAttribute("aria-describedby"), "setup-validation chosen-availability");
-  assert.match(h.app.innerHTML, /Choose 5 cards in reading order/);
+  assert.match(h.get("chosen-availability").textContent, /Choose 5 cards in reading order/);
   await h.mode("random").emit("click");
   assert.equal(selection(h), before);
   assert.equal(h.run("appState.draft.chosenCardIds.length"), 0);
@@ -1184,6 +1184,311 @@ test("cancelled older completion cannot release a newer pending start", async ()
   releases[1]();
   await newer;
   assert.equal(h.calls.routes.filter(route => route === "/draw").length, 1);
+});
+
+function assertCurrentFocus(h, destination) {
+  assert.ok(destination);
+  assert.ok(h.app.descendants().includes(destination), "destination is attached");
+  assert.equal(destination.disabled, false);
+  assert.equal(h.document.activeElement, destination);
+}
+
+for (const [id, offset, expectedOffset] of [
+  ["three", 1, 1], ["one", -1, 1], ["one", 1, -1], ["two", -1, -1],
+]) {
+  test(`focused move ${id}/${offset} follows the same card to an enabled action`, async () => {
+    const h = setup();
+    populateDraft(h);
+    const before = draft(h);
+    const status = h.get("chosen-availability");
+    const previousStatus = status.textContent;
+    const button = moveButton(h, id, offset);
+    button.focus();
+    await button.emit("click");
+    const expected = [...before.chosenCardIds];
+    const index = expected.indexOf(id);
+    [expected[index], expected[index + offset]] = [expected[index + offset], expected[index]];
+    assert.deepEqual(draft(h), { ...before, chosenCardIds: expected });
+    assertCurrentFocus(h, moveButton(h, id, expectedOffset));
+    assert.notEqual(h.document.activeElement, button);
+    const name = { one: "The Sun", two: "The Moon", three: "Star" }[id];
+    assert.equal(h.get("chosen-availability"), status);
+    assert.notEqual(status.textContent, previousStatus);
+    assert.equal(status.textContent, `${name} moved to position ${index + offset + 1} of 3.`);
+    assert.equal(h.get("chosen-availability").getAttribute("role"), "status");
+  });
+}
+
+test("focused chained moves announce each position and boundary dispatch is silent", async () => {
+  const h = setup();
+  populateDraft(h);
+  for (const position of [2, 3]) {
+    const before = draft(h);
+    const button = moveButton(h, "three", 1);
+    button.focus();
+    await button.emit("click");
+    const ids = position === 2 ? ["one", "three", "two"] : ["one", "two", "three"];
+    assert.deepEqual(draft(h), { ...before, chosenCardIds: ids });
+    assertCurrentFocus(h, moveButton(h, "three", position === 3 ? -1 : 1));
+    assert.equal(h.get("chosen-availability").textContent, `Star moved to position ${position} of 3.`);
+  }
+  const before = draft(h);
+  const status = h.get("chosen-availability").textContent;
+  await moveButton(h, "three", 1).emit("click");
+  assert.deepEqual(draft(h), before);
+  assert.equal(h.get("chosen-availability").textContent, status);
+  assertCurrentFocus(h, moveButton(h, "three", -1));
+});
+
+for (const [removed, neighbor] of [["three", "one"], ["one", "two"], ["two", "one"]]) {
+  test(`focused removal of ${removed} follows next or previous Remove`, async () => {
+    const h = setup();
+    populateDraft(h);
+    const before = draft(h);
+    const status = h.get("chosen-availability");
+    const previousStatus = status.textContent;
+    chosenButton(h, removed, true).focus();
+    await chosenButton(h, removed, true).emit("click");
+    assertCurrentFocus(h, chosenButton(h, neighbor, true));
+    assert.deepEqual(draft(h), { ...before, chosenCardIds: before.chosenCardIds.filter(id => id !== removed) });
+    const name = { one: "The Sun", two: "The Moon", three: "Star" }[removed];
+    assert.equal(h.get("chosen-availability"), status);
+    assert.notEqual(status.textContent, previousStatus);
+    assert.equal(status.textContent, `${name} removed. 2 of 3 cards selected.`);
+  });
+}
+
+for (const visible of [true, false]) {
+  test(`empty selection restores ${visible ? "matching gallery button" : "search"} focus`, async () => {
+    const h = setup();
+    populateDraft(h);
+    h.run(`appState.draft.chosenCardIds = ["one"]; appState.draft.gallerySearch = ${JSON.stringify(visible ? "Sun" : "no match")}`);
+    h.rerender();
+    const before = draft(h);
+    chosenButton(h, "one", true).focus();
+    await chosenButton(h, "one", true).emit("click");
+    assertCurrentFocus(h, visible ? chosenButton(h, "one") : h.get("chosen-search"));
+    assert.deepEqual(draft(h), { ...before, chosenCardIds: [] });
+    assert.equal(h.get("chosen-availability").textContent, "The Sun removed. 0 of 3 cards selected.");
+  });
+}
+
+test("focused gallery image activation restores the replacement button without stealing unrelated focus", async () => {
+  const h = setup();
+  populateDraft(h);
+  h.run('appState.draft.chosenCardIds = []; appState.draft.gallerySearch = ""');
+  h.rerender();
+  const before = draft(h);
+  const button = chosenButton(h, "one");
+  button.focus();
+  await button.emit("click", { target: button.querySelector("img") });
+  assertCurrentFocus(h, chosenButton(h, "one"));
+  assert.notEqual(h.document.activeElement, button);
+  assert.deepEqual(draft(h), { ...before, chosenCardIds: ["one"] });
+  const search = h.get("chosen-search");
+  search.focus();
+  await chosenButton(h, "two").emit("click");
+  assertCurrentFocus(h, search);
+  await moveButton(h, "one", 1).emit("click");
+  assertCurrentFocus(h, search);
+  await chosenButton(h, "one", true).emit("click");
+  assertCurrentFocus(h, search);
+});
+
+for (const ids of [["one", "one", "two"], ["one", "missing", "two"]]) {
+  test(`focused reordering preserves same-count invalid selection ${ids.join(",")}`, async () => {
+    const h = setup();
+    populateDraft(h);
+    h.run(`appState.draft.chosenCardIds = ${JSON.stringify(ids)}`);
+    h.rerender();
+    const before = draft(h);
+    assert.equal(h.get("start-draw").disabled, true);
+    moveButton(h, "two", -1).focus();
+    await moveButton(h, "two", -1).emit("click");
+    assert.deepEqual(draft(h), { ...before, chosenCardIds: [ids[0], "two", ids[1]] });
+    assert.equal(h.get("start-draw").disabled, true);
+    assertCurrentFocus(h, moveButton(h, "two", -1));
+  });
+}
+
+test("unrelated gallery and selection focus survive synthetic chosen actions", async () => {
+  const h = setup();
+  populateDraft(h);
+  const search = h.get("chosen-search");
+  search.value = "";
+  await search.emit("input");
+  chosenButton(h, "two").focus();
+  await moveButton(h, "three", 1).emit("click");
+  assertCurrentFocus(h, chosenButton(h, "two"));
+  chosenButton(h, "two", true).focus();
+  await chosenButton(h, "one", true).emit("click");
+  assertCurrentFocus(h, chosenButton(h, "two", true));
+  await chosenButton(h, "one").emit("click");
+  assertCurrentFocus(h, chosenButton(h, "two", true));
+});
+
+test("invalid selections use Remove when neither move action is enabled", async () => {
+  const h = setup();
+  populateDraft(h);
+  h.run('appState.draft.chosenCardIds = ["missing", "one"]');
+  h.rerender();
+  const before = draft(h);
+  const button = moveButton(h, "one", -1);
+  assert.equal(button.disabled, true);
+  // Synthetic dispatch exercises the Remove fallback without repairing invalid IDs.
+  button.focus();
+  await button.emit("click");
+  assertCurrentFocus(h, chosenButton(h, "one", true));
+  assert.deepEqual(draft(h), { ...before, chosenCardIds: ["one", "missing"] });
+  assert.equal(h.get("start-draw").disabled, true);
+});
+
+test("removal skips unavailable neighbors without repairing the invalid selection", async () => {
+  const h = setup();
+  populateDraft(h);
+  h.run('appState.draft.chosenCardIds = ["three", "one", "missing"]');
+  h.rerender();
+  const before = draft(h);
+  chosenButton(h, "one", true).focus();
+  await chosenButton(h, "one", true).emit("click");
+  assertCurrentFocus(h, chosenButton(h, "three", true));
+  assert.deepEqual(draft(h), { ...before, chosenCardIds: ["three", "missing"] });
+  assert.equal(h.get("start-draw").disabled, true);
+});
+
+test("announcements use literal card names and focus lookup treats special IDs as data", async () => {
+  const h = setup();
+  populateDraft(h);
+  const id = 'card["<&\' ]';
+  const name = '<b>Sun & "Moon"</b>';
+  h.run(`appState.decks[0].cards[0].id = ${JSON.stringify(id)}; appState.decks[0].cards[0].name = ${JSON.stringify(name)}; appState.draft.chosenCardIds = [${JSON.stringify(id)}, "two"]; appState.draft.gallerySearch = ""`);
+  h.rerender();
+  moveButton(h, id, 1).focus();
+  await moveButton(h, id, 1).emit("click");
+  assertCurrentFocus(h, moveButton(h, id, -1));
+  assert.equal(h.get("chosen-availability").textContent, `${name} moved to position 2 of 2.`);
+  assert.equal(h.get("chosen-availability").querySelectorAll("b").length, 0);
+  assert.equal(moveButton(h, id, -1).getAttribute("aria-label"), `Move ${name} earlier from position 2`);
+  chosenButton(h, id, true).focus();
+  await chosenButton(h, id, true).emit("click");
+  assertCurrentFocus(h, chosenButton(h, "two", true));
+  assert.equal(h.get("chosen-availability").textContent, `${name} removed. 1 of 3 cards selected.`);
+  assert.equal(h.get("chosen-availability").querySelectorAll("b").length, 0);
+});
+
+for (const focus of ["search", "gallery", "selection"]) {
+  test(`network listeners and preserving renders retain ${focus} focus, search identity and draft`, async () => {
+    const h = setup();
+    await h.bindLifecycle();
+    populateDraft(h);
+    const search = h.get("chosen-search");
+    search.value = "mOoN";
+    await search.emit("input");
+    const control = focus === "search" ? search : focus === "gallery" ? chosenButton(h, "two") : moveButton(h, "one", 1);
+    control.focus();
+    const before = draft(h);
+    for (const event of ["offline", "online", "preserving"]) {
+      if (event === "preserving") h.rerender();
+      else await h.listeners.get(event)();
+      assert.equal(h.get("chosen-search"), search);
+      assert.equal(search.value, "mOoN");
+      assertCurrentFocus(h, control);
+      assert.deepEqual(draft(h), before);
+    }
+  });
+}
+
+test("preserving network updates refresh the existing badge without replacing setup", async () => {
+  const h = setup();
+  await h.bindLifecycle();
+  h.run(`renderPagePanel = ({ body }) => '<header class="section-header"><span class="pill online">Online</span></header>' + body; renderCurrentRoute(false)`);
+  populateDraft(h);
+  const badge = h.document.querySelector(".pill");
+  const search = h.get("chosen-search");
+  search.focus();
+  const before = draft(h);
+  for (const [event, text] of [["offline", "Offline"], ["online", "Online"]]) {
+    await h.listeners.get(event)();
+    assert.equal(h.document.querySelector(".pill"), badge);
+    assert.equal(badge.textContent, text);
+    assert.equal(badge.classList.contains(event), true);
+    assert.equal(h.get("chosen-search"), search);
+    assertCurrentFocus(h, search);
+    assert.deepEqual(draft(h), before);
+  }
+});
+
+for (const focus of ["search", "deck"]) {
+  test(`preserving deck discovery refresh retains ${focus} focus and binds new tiles without mutating the draft`, async () => {
+    const h = setup();
+    populateDraft(h);
+    const before = draft(h);
+    const search = h.get("chosen-search");
+    const originalTile = h.document.querySelectorAll(".deck-tile").find(node => node.getAttribute("data-deck-id") === before.deckId);
+    (focus === "search" ? search : originalTile).focus();
+    h.run('appState.decks.push({ id: "discovered", cards: [...appState.decks[0].cards] })');
+    h.rerender();
+    const replacementTile = h.document.querySelectorAll(".deck-tile").find(node => node.getAttribute("data-deck-id") === before.deckId);
+    assertCurrentFocus(h, focus === "search" ? search : replacementTile);
+    if (focus === "deck") assert.notEqual(replacementTile, originalTile);
+    assert.equal(h.get("chosen-search"), search);
+    assert.deepEqual(draft(h), before);
+    const tile = h.document.querySelectorAll(".deck-tile").find(node => node.getAttribute("data-deck-id") === "discovered");
+    assert.ok(tile);
+    await tile.emit("click");
+    assert.deepEqual(draft(h), { ...before, deckId: "discovered", chosenCardIds: [], gallerySearch: "" });
+  });
+}
+
+test("preserving metadata refresh updates labels, validation and bindings without replacing search", async () => {
+  const h = setup();
+  populateDraft(h);
+  const search = h.get("chosen-search");
+  search.value = "Moon";
+  await search.emit("input");
+  const before = draft(h);
+  moveButton(h, "one", 1).focus();
+  h.run('appState.decks[0] = { ...appState.decks[0], cards: appState.decks[0].cards.map(card => ({ ...card, name: card.id === "two" ? "Unique Moon Beacon refreshed" : card.name + " refreshed" })) }');
+  h.rerender();
+  assert.equal(h.get("chosen-search"), search);
+  assert.equal(search.value, "Moon");
+  assert.deepEqual(draft(h), before);
+  assertCurrentFocus(h, moveButton(h, "one", 1));
+  assert.match(moveButton(h, "one", 1).getAttribute("aria-label"), /The Sun refreshed/);
+  assert.match(chosenButton(h, "two").getAttribute("aria-label"), /Unique Moon Beacon refreshed/);
+  search.value = "Unique Moon Beacon";
+  await search.emit("input");
+  assert.equal(h.get("chosen-search"), search);
+  assert.deepEqual(h.get("chosen-gallery").querySelectorAll("button").map(node => node.getAttribute("data-choose-card-id")), ["two"]);
+  assert.match(chosenButton(h, "two").getAttribute("aria-label"), /Unique Moon Beacon refreshed/);
+  assert.deepEqual(draft(h), { ...before, gallerySearch: "Unique Moon Beacon" });
+  await moveButton(h, "one", 1).emit("click");
+  assert.match(h.get("chosen-availability").textContent, /The Sun refreshed moved/);
+  h.run('appState.decks[0].cards = appState.decks[0].cards.filter(card => card.id !== "one")');
+  h.rerender();
+  assert.equal(h.get("chosen-search"), search);
+  assert.equal(h.get("start-draw").disabled, true);
+  assert.deepEqual(draft(h).chosenCardIds, ["three", "two", "one"]);
+});
+
+test("repeated removals announce over-count and zero states without successful rejected feedback", async () => {
+  const h = setup();
+  populateDraft(h);
+  await h.document.querySelectorAll(".count-btn")[0].emit("click");
+  for (const [id, count] of [["three", 2], ["one", 1], ["two", 0]]) {
+    chosenButton(h, id, true).focus();
+    await chosenButton(h, id, true).emit("click");
+    assert.match(h.get("chosen-availability").textContent, new RegExp(`removed\\. ${count} of 1 cards selected\\.`));
+  }
+  const search = h.get("chosen-search");
+  search.value = "";
+  await search.emit("input");
+  await chosenButton(h, "one").emit("click");
+  await chosenButton(h, "one").emit("click");
+  assert.match(h.get("chosen-availability").textContent, /already selected/);
+  await chosenButton(h, "two").emit("click");
+  assert.match(h.get("chosen-availability").textContent, /Selection is full/);
+  assert.doesNotMatch(h.get("chosen-availability").textContent, /moved to|removed\./);
 });
 
 test("conditional chosen step reuses the home transition with a reduced-motion override", async () => {

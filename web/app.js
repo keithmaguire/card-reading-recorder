@@ -37,8 +37,9 @@ const DECK_CACHE_STORE = "card_reader_cached_decks";
 const QUESTION_PLACEHOLDER = "The question for this reading";
 
 let drawEntranceDone = false;
-// Shared across setup bindings replaced by cache/network progress renders.
+// Shared across setup bindings and cache/network progress renders.
 let pendingStart = null;
+let refreshNewSetup = null;
 let responsiveStripFrame = 0;
 
 const storage = {
@@ -247,6 +248,7 @@ function renderCurrentRoute(preserveScroll = false) {
   const app = document.getElementById("app");
   if (!app) return;
   const savedScroll = preserveScroll ? window.scrollY : 0;
+  if (route.name !== "new" || !preserveScroll) refreshNewSetup = null;
   document.body.classList.toggle(
     "zoom-open",
     appState.viewer.kind !== null,
@@ -267,8 +269,12 @@ function renderCurrentRoute(preserveScroll = false) {
           gallerySearch: "",
         };
       }
-      app.innerHTML = renderNew();
-      bindNew();
+      if (preserveScroll && refreshNewSetup && document.getElementById("question")) {
+        refreshNewSetup();
+      } else {
+        app.innerHTML = renderNew();
+        bindNew();
+      }
       break;
     case "draw":
       app.innerHTML = renderDraw();
@@ -532,7 +538,7 @@ function renderNew() {
 
       <div class="home-step${showDeck ? "" : " step-hidden"}" id="home-step-deck">
         <p class="home-step-eyebrow">Choose a deck</p>
-        <div class="deck-tiles" role="group" aria-describedby="setup-validation" aria-label="Deck selection">${deckTiles}</div>
+        <div id="setup-deck-tiles" class="deck-tiles" role="group" aria-describedby="setup-validation" aria-label="Deck selection">${deckTiles}</div>
       </div>
 
       <div class="home-step${showCount ? "" : " step-hidden"}" id="home-step-count">
@@ -625,15 +631,34 @@ function bindNew() {
     }
   };
 
+  // Compare attribute values rather than constructing selectors from card IDs.
+  const findControl = (attribute, id, offset) => [...document.querySelectorAll(`[${attribute}]`)]
+    .find((node) => node.getAttribute(attribute) === id && !node.disabled
+      && (offset === undefined || node.getAttribute("data-move-offset") === String(offset)));
+  const focusControl = (node) => { if (node && !node.disabled) node.focus(); };
+  const restoreChosenFocus = (focused) => {
+    const attribute = ["data-choose-card-id", "data-remove-chosen-card-id", "data-move-chosen-card-id"]
+      .find((name) => focused?.getAttribute(name) != null);
+    if (attribute) focusControl(findControl(attribute, focused.getAttribute(attribute),
+      focused.getAttribute("data-move-offset") ?? undefined));
+  };
+  const cardName = (deck, id) => deck.cards.find((card) => card.id === id)?.name || id;
   const chosenSetupKey = () => JSON.stringify([
     appState.draft.selectionMode, appState.draft.deckId, appState.draft.cardCount,
   ]);
+  const chosenContentKey = () => JSON.stringify([
+    appState.decks.find((deck) => deck.id === appState.draft.deckId),
+    appState.draft.chosenCardIds, appState.draft.gallerySearch, chosenSetupKey(),
+  ]);
+  let renderedChosenContent = chosenContentKey();
   let renderedChosenKey = chosenSetupKey();
   const refreshChosenGallery = (deck) => {
+    const focused = document.activeElement;
     const gallery = renderChosenGallery(deck, appState.draft);
     const galleryNode = document.getElementById("chosen-gallery");
     galleryNode.innerHTML = gallery.html;
     document.getElementById("chosen-gallery-count").textContent = gallery.count;
+    renderedChosenContent = chosenContentKey();
     galleryNode.querySelectorAll("button").forEach((button) => {
       button.setAttribute("aria-describedby", "setup-validation chosen-availability");
       button.addEventListener("click", () => {
@@ -649,13 +674,17 @@ function bindNew() {
         }
         const next = addChosenCard(appState.draft, deck, cardId);
         if (next === appState.draft) return;
+        const restoreFocus = document.activeElement === button;
         appState.draft = next;
         refreshChosenSelection(deck);
+        if (restoreFocus) focusControl(findControl("data-choose-card-id", cardId));
         status.textContent = "Card selected.";
       });
     });
+    restoreChosenFocus(focused);
   };
   const refreshChosenSelection = (deck) => {
+    const focused = document.activeElement;
     updateValidation();
     refreshChosenGallery(deck);
     const selection = renderChosenSelection(deck, appState.draft);
@@ -666,22 +695,38 @@ function bindNew() {
     summary.querySelectorAll("[data-remove-chosen-card-id]").forEach((button) => {
       button.setAttribute("aria-describedby", "setup-validation chosen-availability");
       button.addEventListener("click", () => {
-        const next = removeChosenCard(appState.draft, button.getAttribute("data-remove-chosen-card-id"));
+        const cardId = button.getAttribute("data-remove-chosen-card-id");
+        const index = appState.draft.chosenCardIds.indexOf(cardId);
+        const next = removeChosenCard(appState.draft, cardId);
         if (next === appState.draft) return;
+        const restoreFocus = document.activeElement === button;
         appState.draft = next;
         refreshChosenSelection(deck);
-        document.getElementById("chosen-availability").textContent = "Card removed. Choose cards in reading order.";
+        if (restoreFocus) {
+          const neighbors = [...next.chosenCardIds.slice(index), ...next.chosenCardIds.slice(0, index).reverse()];
+          const neighbor = neighbors.map((id) => findControl("data-remove-chosen-card-id", id)).find(Boolean);
+          focusControl(neighbor || findControl("data-choose-card-id", cardId) || document.getElementById("chosen-search"));
+        }
+        document.getElementById("chosen-availability").textContent = `${cardName(deck, cardId)} removed. ${next.chosenCardIds.length} of ${next.cardCount} cards selected.`;
       });
     });
     summary.querySelectorAll("[data-move-chosen-card-id]").forEach((button) => {
       button.setAttribute("aria-describedby", "setup-validation chosen-availability");
       button.addEventListener("click", () => {
-        const next = moveChosenCard(appState.draft, button.getAttribute("data-move-chosen-card-id"), Number(button.getAttribute("data-move-offset")));
+        const cardId = button.getAttribute("data-move-chosen-card-id");
+        const offset = Number(button.getAttribute("data-move-offset"));
+        const next = moveChosenCard(appState.draft, cardId, offset);
         if (next === appState.draft) return;
+        const restoreFocus = document.activeElement === button;
         appState.draft = next;
         refreshChosenSelection(deck);
+        if (restoreFocus) focusControl(findControl("data-move-chosen-card-id", cardId, offset)
+          || findControl("data-move-chosen-card-id", cardId, -offset)
+          || findControl("data-remove-chosen-card-id", cardId));
+        document.getElementById("chosen-availability").textContent = `${cardName(deck, cardId)} moved to position ${next.chosenCardIds.indexOf(cardId) + 1} of ${next.chosenCardIds.length}.`;
       });
     });
+    restoreChosenFocus(focused);
   };
   const bindChosenControls = () => {
     const search = document.getElementById("chosen-search");
@@ -690,7 +735,8 @@ function bindNew() {
     refreshChosenSelection(deck);
     search.addEventListener("input", (event) => {
       appState.draft.gallerySearch = event.target.value;
-      refreshChosenGallery(deck);
+      const currentDeck = appState.decks.find((entry) => entry.id === appState.draft.deckId);
+      if (currentDeck) refreshChosenGallery(currentDeck);
     });
   };
   bindChosenControls();
@@ -748,7 +794,7 @@ function bindNew() {
     }
   });
 
-  document.querySelectorAll(".deck-tile").forEach((el) => {
+  const bindDeckControls = () => document.querySelectorAll(".deck-tile").forEach((el) => {
     el.setAttribute("aria-describedby", "setup-validation");
     el.addEventListener("click", () => {
       const deckId = el.getAttribute("data-deck-id");
@@ -764,6 +810,8 @@ function bindNew() {
       updateSteps();
     });
   });
+
+  bindDeckControls();
 
   document.querySelectorAll(".count-btn").forEach((el) => {
     el.addEventListener("click", () => {
@@ -790,6 +838,49 @@ function bindNew() {
   });
 
   document.getElementById("start-draw")?.addEventListener("click", startDraw);
+
+  const deckMarkup = () => appState.decks.map((deck) => renderDeckTile(deck, {
+    selected: deck.id === appState.draft.deckId, dataAttribute: "data-deck-id",
+  })).join("");
+  let renderedDeckMarkup = deckMarkup();
+  // Keep the setup nodes (and pending start) alive during cache/network updates.
+  refreshNewSetup = () => {
+    const badge = document.querySelector(".section-header")?.querySelector(".pill");
+    if (badge) {
+      const online = appState.network === "online";
+      badge.textContent = online ? "Online" : "Offline";
+      badge.classList.toggle("online", online);
+      badge.classList.toggle("offline", !online);
+    }
+    const focused = document.activeElement;
+    const attributes = ["data-choose-card-id", "data-remove-chosen-card-id", "data-move-chosen-card-id", "data-deck-id"];
+    const attribute = attributes.find((name) => focused?.getAttribute(name) != null);
+    const id = attribute && focused.getAttribute(attribute);
+    const offset = focused?.getAttribute("data-move-offset");
+    const nextDeckMarkup = deckMarkup();
+    if (nextDeckMarkup !== renderedDeckMarkup) {
+      document.getElementById("setup-deck-tiles").innerHTML = nextDeckMarkup;
+      bindDeckControls();
+      renderedDeckMarkup = nextDeckMarkup;
+    }
+    if (questionInput.value !== appState.draft.question) questionInput.value = appState.draft.question;
+    document.querySelectorAll(".count-btn").forEach((button) => {
+      const selected = Number(button.getAttribute("data-count")) === appState.draft.cardCount;
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
+    const nextChosenContent = chosenContentKey();
+    const panelChanged = renderedChosenKey !== chosenSetupKey();
+    updateSteps();
+    const search = document.getElementById("chosen-search");
+    if (search && search.value !== appState.draft.gallerySearch) search.value = appState.draft.gallerySearch;
+    if (!panelChanged && nextChosenContent !== renderedChosenContent) {
+      const deck = appState.decks.find((entry) => entry.id === appState.draft.deckId);
+      if (deck && document.getElementById("chosen-search")) refreshChosenSelection(deck);
+    }
+    renderedChosenContent = nextChosenContent;
+    if (attribute) focusControl(findControl(attribute, id, offset ?? undefined));
+  };
 
   bindBackButton();
 }
