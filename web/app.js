@@ -1155,8 +1155,14 @@ function renderCardViewerOverlay({
               </button>
             `}
           <figcaption class="card-zoom-caption">
-            ${isRevealed ? `<p class="zoom-card-name">${escapeHtml(card.name)}</p>` : `<strong>${faceDownLabel}</strong>`}
-            <span class="muted">${[captionPrefix, countLabel, "Swipe left/right or use arrow keys", "Swipe up/down or press Escape to close"].filter(Boolean).join(" · ")}</span>
+            <div class="card-zoom-identity" id="card-viewer-identity" role="region" aria-label="Card name, context and count" tabindex="0">
+              ${isRevealed ? `<p class="zoom-card-name">${escapeHtml(card.name)}</p>` : `<strong>${escapeHtml(faceDownLabel)}</strong>`}
+              <span class="card-zoom-context">${[captionPrefix, countLabel].filter(Boolean).map(escapeHtml).join(" · ")}</span>
+            </div>
+            <div class="card-zoom-hints muted">
+              <span>Swipe left/right or use arrow keys</span>
+              <span>Swipe up/down or press Escape to close</span>
+            </div>
           </figcaption>
         </figure>
       </div>
@@ -1355,17 +1361,23 @@ function bindCardViewerOverlay({ onFlip, onClose, onShift }) {
     event.stopPropagation();
   });
 
-  const swipeState = { startX: 0, startY: 0 };
+  const identity = document.getElementById("card-viewer-identity");
+  const swipeState = { touch: null, pointer: null };
   const minSwipeDistance = 42;
 
-  function onStart(x, y) {
-    swipeState.startX = x;
-    swipeState.startY = y;
+  // Observe identity-origin events, but never cancel their native scrolling/zoom.
+  // Track each input independently so cancelled or end-outside gestures cannot
+  // leave a start point behind or turn a touch into a duplicate pointer swipe.
+  function onStart(kind, event, x, y) {
+    swipeState[kind] = identity?.contains(event.target) ? null : { x, y };
   }
 
-  function onEnd(x, y) {
-    const dx = x - swipeState.startX;
-    const dy = y - swipeState.startY;
+  function onEnd(kind, x, y) {
+    const start = swipeState[kind];
+    swipeState[kind] = null;
+    if (!start) return;
+    const dx = x - start.x;
+    const dy = y - start.y;
     const absX = Math.abs(dx);
     const absY = Math.abs(dy);
 
@@ -1380,26 +1392,27 @@ function bindCardViewerOverlay({ onFlip, onClose, onShift }) {
   figure.addEventListener("touchstart", (event) => {
     const touch = event.changedTouches[0];
     if (!touch) return;
-    onStart(touch.clientX, touch.clientY);
+    onStart("touch", event, touch.clientX, touch.clientY);
   }, { passive: true });
   figure.addEventListener("touchend", (event) => {
     const touch = event.changedTouches[0];
     if (!touch) return;
-    onEnd(touch.clientX, touch.clientY);
-  });
+    onEnd("touch", touch.clientX, touch.clientY);
+  }, { passive: true });
+  figure.addEventListener("touchcancel", () => {
+    swipeState.touch = null;
+  }, { passive: true });
 
-  let pointerActive = false;
   figure.addEventListener("pointerdown", (event) => {
-    pointerActive = true;
-    onStart(event.clientX, event.clientY);
+    if (event.pointerType === "touch") return;
+    onStart("pointer", event, event.clientX, event.clientY);
   });
   figure.addEventListener("pointerup", (event) => {
-    if (!pointerActive) return;
-    pointerActive = false;
-    onEnd(event.clientX, event.clientY);
+    if (event.pointerType === "touch") return;
+    onEnd("pointer", event.clientX, event.clientY);
   });
   figure.addEventListener("pointercancel", () => {
-    pointerActive = false;
+    swipeState.pointer = null;
   });
 }
 
@@ -1411,6 +1424,8 @@ function handleGlobalKeydown(event) {
     closeSharedViewer(true);
     return;
   }
+
+  if (document.getElementById("card-viewer-identity")?.contains(event.target)) return;
 
   if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
     event.preventDefault();

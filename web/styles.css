@@ -512,20 +512,24 @@ button.card-slot {
   margin: 0;
   width: min(420px, calc(100vw - 2rem));
   max-width: calc(100vw - 2rem);
-  max-height: calc(100dvh - 2rem);
+  height: calc(100dvh - 2rem);
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   gap: 0.7rem;
   user-select: none;
   touch-action: pan-y pinch-zoom;
   align-items: center;
+  justify-items: center;
 }
 
 .card-zoom-image {
   display: block;
-  width: 100%;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
   max-width: 100%;
-  max-height: calc(100dvh - 9rem);
+  max-height: 100%;
   object-fit: contain;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -541,13 +545,18 @@ button.card-slot {
   cursor: pointer;
   width: 100%;
   max-width: 100%;
-  min-height: unset;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
 }
 
 .card-zoom-placeholder {
   width: 100%;
-  min-height: min(300px, calc(100dvh - 11rem));
-  max-height: calc(100dvh - 9rem);
+  height: min(300px, 100%);
+  min-height: 0;
+  max-height: 100%;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 26px 46px rgba(0, 0, 0, 0.7);
@@ -561,8 +570,41 @@ button.card-slot {
 .card-zoom-caption {
   color: var(--text);
   display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: 0.32rem;
+  max-height: calc((100dvh - 2rem) * 0.45);
+  min-height: 0;
+  width: 100%;
   text-align: center;
+}
+
+.card-zoom-identity {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
+  user-select: text;
+}
+
+.card-zoom-identity:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+
+.card-zoom-context {
+  font-size: 1rem;
+}
+
+.card-zoom-caption {
+  overflow-wrap: anywhere;
+}
+
+.card-zoom-hints {
+  display: grid;
+  gap: 0.15rem;
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
 }
 
 .card-zoom-caption .muted {
@@ -991,10 +1033,6 @@ button.share-close-btn:hover {
 
   .card-zoom-figure {
     width: min(360px, calc(100vw - 2rem));
-  }
-
-  .card-zoom-image {
-    max-height: calc(100dvh - 10rem);
   }
 
   .site-header .subtitle {

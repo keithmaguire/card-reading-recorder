@@ -48,6 +48,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
         toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
       };
     }
+    contains(node) { return node === this || this.descendants().includes(node); }
     getAttribute(name) { return this.attrs[name]; }
     setAttribute(name, value) { this.attrs[name] = value; }
     removeAttribute(name) { delete this.attrs[name]; }
@@ -150,6 +151,104 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
   };
   return { run, rerender, get, mode, input, ready, calls, app, document, listeners, bindLifecycle, storageWrites };
 }
+
+test("shared viewer groups primary context separately from smaller hints in every context", async () => {
+  const h = setup();
+  const label = '<img src=x> "&雪';
+  h.run(`
+    appState.decks[0].label = ${JSON.stringify(label)};
+    appState.draft.drawnCards = appState.decks[0].cards;
+    appState.draft.revealed = { 0: true };
+    appState.browse.deckId = "deck";
+    appState.readings = [{ id: "saved", deckId: "deck", deckLabel: ${JSON.stringify(label)}, cards: appState.decks[0].cards }];
+    renderCurrentRoute = () => {
+      document.getElementById("app").innerHTML = renderSharedViewerOverlay();
+      bindSharedViewerOverlay();
+    };
+  `);
+  for (const kind of ["draw", "browse", "reading"]) {
+    h.run(`openSharedViewer(${JSON.stringify(kind)}, 0, "saved"); renderCurrentRoute()`);
+    assert.equal(h.document.querySelector(".zoom-card-name").textContent, "The Sun");
+    assert.equal(h.document.querySelector(".card-zoom-context").textContent, kind === "draw" ? "1 of 3" : `${label} · 1 of 3`);
+    const hints = h.document.querySelector(".card-zoom-hints");
+    assert.equal(hints.tag, "div");
+    assert.deepEqual(hints.querySelectorAll("span").map(el => el.textContent), [
+      "Swipe left/right or use arrow keys", "Swipe up/down or press Escape to close",
+    ]);
+    assert.equal(h.document.querySelectorAll("img").length, 1, "stored context must not inject an image");
+    h.run('handleGlobalKeydown({ key: "ArrowRight", preventDefault() {} })');
+    assert.equal(h.run("appState.viewer.index"), 1);
+    assert.equal(h.document.querySelector(".card-zoom-context").textContent, kind === "draw" ? "2 of 3" : `${label} · 2 of 3`);
+    const figure = h.get("card-viewer-figure");
+    await figure.emit("touchstart", { changedTouches: [{ clientX: 10, clientY: 10 }] });
+    await figure.emit("touchend", { changedTouches: [{ clientX: 100, clientY: 10 }] });
+    assert.equal(h.run("appState.viewer.index"), 0);
+    assert.equal(h.document.querySelector(".card-zoom-context").textContent, kind === "draw" ? "1 of 3" : `${label} · 1 of 3`);
+    await h.get("card-viewer-backdrop").emit("click");
+    assert.equal(h.run("appState.viewer.kind"), null);
+  }
+  h.run('openSharedViewer("draw", 1); renderCurrentRoute()');
+  assert.equal(h.document.querySelector("strong").textContent, "Face down - click to turn over");
+  await h.get("card-viewer-flip").emit("click", { stopPropagation() {} });
+  assert.equal(h.document.querySelector(".zoom-card-name").textContent, "The Moon");
+  h.run('handleGlobalKeydown({ key: "Escape", preventDefault() {} })');
+  assert.equal(h.run("appState.viewer.kind"), null);
+
+  h.app.innerHTML = h.run(`renderCardViewerOverlay({ card: { name: 'x' }, isRevealed: false, faceDownLabel: ${JSON.stringify(label)}, countLabel: ${JSON.stringify(label)} })`);
+  assert.equal(h.document.querySelector("strong").textContent, label);
+  assert.equal(h.document.querySelector(".card-zoom-context").textContent, label);
+  assert.equal(h.document.querySelectorAll("img").length, 0);
+});
+
+test("identity gestures and keys preserve the viewer without cancelling native scrolling", async () => {
+  const h = setup();
+  h.run(`
+    appState.browse.deckId = "deck";
+    openSharedViewer("browse", 0);
+    document.getElementById("app").innerHTML = renderSharedViewerOverlay();
+    bindSharedViewerOverlay();
+  `);
+  const identity = h.get("card-viewer-identity");
+  const figure = h.get("card-viewer-figure");
+  assert.equal(identity.getAttribute("role"), "region");
+  assert.equal(identity.getAttribute("tabindex"), "0");
+  assert.equal(identity.getAttribute("aria-label"), "Card name, context and count");
+  assert.equal(identity.contains(h.document.querySelector(".card-zoom-context")), true);
+  assert.equal(identity.contains(h.document.querySelector(".card-zoom-hints")), false);
+  h.document.activeElement = identity;
+  for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageDown", "End"]) {
+    h.run(`handleGlobalKeydown({ key: ${JSON.stringify(key)}, target: document.activeElement,
+      preventDefault() { throw Error("native identity key cancelled"); } })`);
+    assert.equal(h.run("appState.viewer.index"), 0);
+  }
+  const preventDefault = () => { throw Error("native identity gesture cancelled"); };
+  // Explicit targets model bubbling here; trusted native scrolling is checked in Chrome.
+  for (const target of [identity, h.document.querySelector(".card-zoom-context")]) {
+    await figure.emit("touchstart", { target, preventDefault, changedTouches: [{ clientX: 100, clientY: 100 }] });
+    await figure.emit("touchend", { preventDefault, changedTouches: [{ clientX: 10, clientY: 200 }] });
+    await figure.emit("pointerdown", { target, preventDefault, clientX: 100, clientY: 100 });
+    await figure.emit("pointerup", { preventDefault, clientX: 10, clientY: 200 });
+    assert.equal(h.run("appState.viewer.kind"), "browse");
+    assert.equal(h.run("appState.viewer.index"), 0);
+  }
+  for (const [start, cancel, end] of [["touchstart", "touchcancel", "touchend"], ["pointerdown", "pointercancel", "pointerup"]]) {
+    const point = { clientX: 100, clientY: 100 };
+    await figure.emit(start, { ...point, changedTouches: [point] });
+    await figure.emit(cancel);
+    await figure.emit(end, { clientX: 0, clientY: 200, changedTouches: [{ clientX: 0, clientY: 200 }] });
+    assert.equal(h.run("appState.viewer.kind"), "browse");
+    assert.equal(h.run("appState.viewer.index"), 0);
+  }
+  h.run('handleGlobalKeydown({ key: "Escape", target: document.activeElement, preventDefault() {} })');
+  assert.equal(h.run("appState.viewer.kind"), null);
+});
+
+test("viewer hint typography is scoped and does not shrink primary context", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.card-zoom-context\s*\{[^}]*font-size: 1rem;/);
+  assert.match(css, /\.card-zoom-hints\s*\{[^}]*display: grid;[^}]*margin-top: 0\.4rem;[^}]*font-size: 0\.75rem;/);
+  assert.match(css, /\.zoom-card-name\s*\{[^}]*font-size: clamp\(1rem, 2\.5vw, 1\.35rem\);/);
+});
 
 function visible(h, id) {
   return !h.get(`home-step-${id}`).classList.contains("step-hidden");
