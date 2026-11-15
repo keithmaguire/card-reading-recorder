@@ -22,8 +22,10 @@ const source = readFileSync(new URL("./app.js", import.meta.url), "utf8")
 
 // A small DOM adapter parses the actual setup markup and dispatches its real
 // listeners. No setup rendering or binding functions are replaced.
-function setup({ cache = async () => {}, reducedMotion = false } = {}) {
+function setup({ cache = async () => {}, reducedMotion = false, realPanel = false, storedReadings } = {}) {
   const calls = { cache: 0, draw: 0, routes: [] };
+  const storageWrites = [];
+  const stored = new Map(storedReadings === undefined ? [] : [["card_reader_readings", storedReadings]]);
   const listeners = new Map();
   // Parse nested setup markup, including real paragraphs and input attributes.
   // Subtree replacement detaches only that subtree; focus and values belong to nodes.
@@ -96,7 +98,10 @@ function setup({ cache = async () => {}, reducedMotion = false } = {}) {
     ...core, validateReadingSetup, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, moveChosenCard, document,
     renderChosenCards, renderChosenGallery, renderChosenSelection, renderCardGrid,
     crypto: { randomUUID: () => "saved-reading" },
-    localStorage: { setItem() {} },
+    localStorage: {
+      getItem: (key) => stored.get(key) ?? null,
+      setItem(key, value) { stored.set(key, value); storageWrites.push({ key, value }); },
+    },
     history: {
       pushState(_, __, path) { context.window.location.pathname = path; calls.routes.push(path); },
       replaceState(_, __, path) { context.window.location.pathname = path; },
@@ -116,7 +121,7 @@ function setup({ cache = async () => {}, reducedMotion = false } = {}) {
   });
   runInContext(source, context);
   runInContext(`
-    renderPagePanel = ({ body }) => body;
+    if (!${realPanel}) renderPagePanel = ({ body }) => body;
     syncHeaderNavigation = () => {};
     queueResponsiveStripSync = () => {};
     cacheDeckAssets = cache;
@@ -143,7 +148,7 @@ function setup({ cache = async () => {}, reducedMotion = false } = {}) {
     await run("bootstrap()");
     run("loadDecks = originalLoadDecks");
   };
-  return { run, rerender, get, mode, input, ready, calls, app, document, listeners, bindLifecycle };
+  return { run, rerender, get, mode, input, ready, calls, app, document, listeners, bindLifecycle, storageWrites };
 }
 
 function visible(h, id) {
@@ -1134,6 +1139,132 @@ for (const count of [1, 7]) {
     });
   }
 }
+
+// Controlled saved content lets these checks distinguish application labels from
+// arbitrary words a user might legitimately put in a question or interpretation.
+const savedModeLabels = /selectionMode|chosenCardIds|gallerySearch|drawnCards|interpretationDirty|Choose cards|selection[ -]mode|\b(?:mode|source|random|chosen|manual)\b/i;
+
+function assertSavedSchema(reading) {
+  assert.deepEqual(Object.keys(reading).sort(), [
+    "cardCount", "cards", "createdAt", "deckId", "deckLabel", "id", "interpretation", "question",
+  ]);
+  for (const card of reading.cards) {
+    assert.deepEqual(Object.keys(card).sort(), ["filename", "id", "imagePath", "name", "position"]);
+  }
+}
+
+async function assertReloadedPresentationAndExports(h, expected) {
+  const readingsWrites = () => h.storageWrites.filter(({ key }) => key === "card_reader_readings");
+  assert.deepEqual(readingsWrites(), []);
+  await h.bindLifecycle(); // Actual storage.load -> JSON.parse -> normalizeStoredReadings.
+  const reloaded = JSON.parse(h.run("JSON.stringify(appState.readings)"));
+  assert.deepEqual(reloaded, [expected]);
+  assertSavedSchema(reloaded[0]);
+
+  h.run('navigate("/history")');
+  assert.equal(h.run("window.location.pathname"), "/history");
+  assert.equal(h.document.querySelector("h2").textContent, "History");
+  assert.ok(h.document.querySelector(".back-btn"));
+  const thumbs = h.document.querySelectorAll(".journal-thumb");
+  assert.deepEqual(
+    thumbs.map((el) => [el.getAttribute("src"), el.getAttribute("alt")]),
+    expected.cards.slice(0, 4).map((card) => [card.imagePath, card.name]),
+  );
+  assert.doesNotMatch(h.app.textContent, savedModeLabels);
+  const journal = h.document.querySelectorAll("[data-reading-id]");
+  assert.equal(journal.length, 1);
+  assert.equal(journal[0].getAttribute("data-reading-id"), expected.id);
+  await journal[0].emit("click");
+  assert.equal(h.run("window.location.pathname"), `/reading/${expected.id}`);
+  assert.equal(h.document.querySelector("h2").textContent, expected.question);
+  assert.ok(h.document.querySelector(".back-btn"));
+  const interpretation = h.document.querySelector(".reading-detail-interpretation").querySelector("p");
+  assert.equal(
+    interpretation.children.map((child) => typeof child === "string" ? child : "\n").join(""),
+    expected.interpretation,
+  );
+  assert.equal(
+    interpretation.querySelectorAll("br").length,
+    expected.interpretation.split("\n").length - 1,
+  );
+  const slots = h.document.querySelectorAll("[data-reading-card]");
+  assert.equal(slots.length, expected.cards.length);
+  slots.forEach((slot, index) => {
+    const card = expected.cards[index];
+    assert.equal(slot.getAttribute("data-reading-card"), String(index));
+    assert.ok(slot.classList.contains("revealed"));
+    const front = slot.querySelector(".card-face-front");
+    assert.equal(front.querySelector("img").getAttribute("src"), card.imagePath);
+    assert.equal(front.querySelector("img").getAttribute("alt"), card.name);
+    assert.equal(front.querySelector(".card-slot-name").textContent, card.name);
+  });
+  assert.doesNotMatch(h.app.textContent, savedModeLabels);
+
+  const options = { origin: "https://card-reader.test", nowIso: "2026-01-02T03:04:05.000Z" };
+  const single = core.buildReadingPayload(reloaded[0], options);
+  const archive = core.buildArchivePayload(reloaded, [expected.id], options);
+  assert.deepEqual(JSON.parse(single.jsonContent).reading, expected);
+  assert.deepEqual(JSON.parse(archive.jsonContent).readings, [expected]);
+  assert.deepEqual(JSON.parse(single.jsonContent).cardImages, expected.cards.map((card) => ({
+    position: card.position, name: card.name, imageUrl: `https://card-reader.test${card.imagePath}`,
+  })));
+  assert.ok(single.textContent.includes(core.formatCardList(expected.cards)));
+  assert.ok(archive.textContent.includes(`Cards: ${expected.cards.map((card) => card.name).join(", ")}`));
+  for (const payload of [single, archive]) {
+    assert.doesNotMatch(payload.jsonContent + payload.textContent, savedModeLabels);
+  }
+  assert.deepEqual(readingsWrites(), [], "loading, viewing and exporting must not migrate readings");
+}
+
+test("reordered chosen save survives real storage JSON, normalization and History/Detail reopening", async () => {
+  const h = setup({ realPanel: true });
+  const cards = Array.from({ length: 5 }, (_, index) => ({
+    id: `persist-${index}`, name: `Card ${index}`, filename: `${index}.jpg`,
+    imagePath: `/deck/${index}.jpg`,
+  }));
+  h.run(`appState.decks[0].cards = ${JSON.stringify(cards)}`);
+  await h.ready();
+  await h.document.querySelectorAll(".count-btn")[4].emit("click");
+  await h.mode("choose").emit("click");
+  for (const card of cards) await chosenButton(h, card.id).emit("click");
+  await moveButton(h, cards[4].id, -1).emit("click");
+  const expectedCards = [cards[0], cards[1], cards[2], cards[4], cards[3]]
+    .map((card, index) => ({ ...card, position: index + 1 }));
+  await h.get("start-draw").emit("click");
+  h.get("interpretation").value = core.formatCardList(expectedCards);
+  await h.get("interpretation").emit("input");
+  h.run(`appState.draft.source = "excluded-source-sentinel";
+    appState.draft.unknownDraftProperty = "excluded-unknown-property-sentinel";`);
+  await h.get("save-reading").emit("click");
+  const writes = h.storageWrites.filter(({ key }) => key === "card_reader_readings");
+  assert.equal(writes.length, 1);
+  const serialized = writes[0].value;
+  const [saved] = JSON.parse(serialized);
+  assertSavedSchema(saved);
+  assert.deepEqual(saved.cards, expectedCards);
+  assert.equal(saved.interpretation, core.formatCardList(expectedCards));
+  assert.doesNotMatch(serialized, savedModeLabels);
+  // A fresh app consumes the exact captured bytes, not the original saved object.
+  await assertReloadedPresentationAndExports(
+    setup({ realPanel: true, storedReadings: serialized }), saved,
+  );
+});
+
+test("valid legacy no-mode JSON opens and exports unchanged without a readings migration write", async () => {
+  const legacy = {
+    id: "legacy-reading", createdAt: "2020-02-03T04:05:06.000Z",
+    question: "An earlier question", deckId: "deck", deckLabel: "Original deck label",
+    cardCount: 2,
+    cards: [
+      { id: "old-moon", name: "The Moon", filename: "moon.jpg", imagePath: "/old/moon.jpg", position: 1 },
+      { id: "old-sun", name: "The Sun", filename: "sun.jpg", imagePath: "/old/sun.jpg", position: 2 },
+    ],
+    interpretation: "An earlier interpretation",
+  };
+  await assertReloadedPresentationAndExports(setup({
+    realPanel: true, storedReadings: JSON.stringify([legacy]),
+  }), legacy);
+});
 
 for (const mode of ["random", "choose"]) {
   test(`${mode} pending guard survives preserving rerenders and suppresses click and Enter duplicates`, async () => {
