@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { parseRoute } from "./app-core.js";
+import { createReadingDraft } from "./reading-draft.js";
 
 // Exercise the entry point's route handling without bootstrapping browser I/O.
 const source = readFileSync(new URL("./app.js", import.meta.url), "utf8")
@@ -14,6 +15,7 @@ function newReadingPage() {
   const context = createContext({
     navigator: { onLine: true },
     parseRoute,
+    createReadingDraft,
     document: { getElementById: () => app, body: { classList: { toggle() {} } } },
     window: { location: { pathname: "/new" }, scrollY: 0, scrollTo() {} },
     requestAnimationFrame(callback) { callback(); },

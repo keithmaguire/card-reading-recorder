@@ -1334,6 +1334,7 @@ button.count-btn:hover {
   border-color: var(--action);
 }
 
+button.mode-btn.selected,
 button.count-btn.selected {
   border-color: var(--action);
   background: linear-gradient(180deg, #142618, #0e1f12);

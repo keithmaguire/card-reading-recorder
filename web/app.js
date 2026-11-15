@@ -15,6 +15,7 @@ import {
   sanitizeFilename,
 } from "/app-core.js";
 import { buildSharePreviewMarkup, createShareContent } from "/app-share.js";
+import { createReadingDraft, changeSelectionMode } from "/reading-draft.js";
 import { cacheDeckForOffline, DECK_CACHE_NAME, findCachedDeckIds } from "/deck-cache.js";
 import {
   computeFittedStripLayout,
@@ -64,9 +65,7 @@ const appState = {
   deckDefinitions: [],
   defaults: { deckId: "", cardCount: 3 },
   draft: {
-    question: "",
-    deckId: "",
-    cardCount: 3,
+    ...createReadingDraft(),
     drawnCards: [],
     revealed: {},
     interpretationText: "",
@@ -485,6 +484,10 @@ function renderNew() {
   const showDeck = hasQuestion;
   const showCount = hasQuestion && hasDeck;
   const showDraw = hasQuestion && hasDeck && hasCount;
+  const isChosen = appState.draft.selectionMode === "choose";
+  const modeButtons = [["random", "Random draw"], ["choose", "Choose cards"]]
+    .map(([mode, label]) => `<button class="mode-btn${appState.draft.selectionMode === mode ? " selected" : ""}" data-selection-mode="${mode}" type="button" aria-pressed="${appState.draft.selectionMode === mode}">${label}</button>`)
+    .join("");
 
   return renderPagePanel({
     backHref: "/",
@@ -506,9 +509,18 @@ function renderNew() {
         <div class="count-buttons" role="group" aria-label="Card count">${countButtons}</div>
       </div>
 
+      <div class="home-step${showCount ? "" : " step-hidden"}" id="home-step-mode">
+        <p class="home-step-eyebrow">How will you select cards?</p>
+        <div class="button-row" role="group" aria-label="Card selection mode">${modeButtons}</div>
+      </div>
+
+      <div class="home-step${showCount && isChosen ? "" : " step-hidden"}" id="home-step-chosen">
+        <p>Choose ${appState.draft.cardCount} cards. Card selection is not available yet. Switch to Random draw to draw cards.</p>
+      </div>
+
       <div class="home-step${showDraw ? "" : " step-hidden"}" id="home-step-draw">
         <div class="button-row">
-          <button id="start-draw">Draw cards</button>
+          <button id="start-draw" type="button"${isChosen ? ' disabled aria-describedby="home-step-chosen"' : ""}>${isChosen ? "Start reading" : "Draw cards"}</button>
         </div>
       </div>
     `,
@@ -535,8 +547,9 @@ function bindNew() {
 
   const startDraw = async () => {
     appState.draft.question = (questionInput?.value || "").trim();
-    if (!canStartDraw(appState.draft)) return;
+    if (appState.draft.selectionMode !== "random" || !canStartDraw(appState.draft)) return;
     await cacheDeckAssets(appState.draft.deckId);
+    if (appState.draft.selectionMode !== "random") return;
     appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
     appState.draft.revealed = {};
     closeSharedViewer(false);
@@ -551,25 +564,37 @@ function bindNew() {
     const hasDeck = Boolean(appState.draft.deckId);
     const hasCount = Boolean(appState.draft.cardCount);
 
-    if (hasQ) {
-      showHomeStep("home-step-deck");
-      if (hasDeck) {
-        showHomeStep("home-step-count");
-        if (hasCount) showHomeStep("home-step-draw");
-        else hideHomeStep("home-step-draw");
-      } else {
-        hideHomeStep("home-step-count");
-        hideHomeStep("home-step-draw");
-      }
-    } else {
-      hideHomeStep("home-step-deck");
-      hideHomeStep("home-step-count");
-      hideHomeStep("home-step-draw");
+    const isChosen = appState.draft.selectionMode === "choose";
+    const steps = {
+      "home-step-deck": hasQ,
+      "home-step-count": hasQ && hasDeck,
+      "home-step-mode": hasQ && hasDeck,
+      "home-step-chosen": hasQ && hasDeck && isChosen,
+      "home-step-draw": hasQ && hasDeck && hasCount,
+    };
+    Object.entries(steps).forEach(([id, visible]) => {
+      if (visible) showHomeStep(id);
+      else hideHomeStep(id);
+    });
+    document.querySelectorAll(".mode-btn").forEach((button) => {
+      const selected = button.getAttribute("data-selection-mode") === appState.draft.selectionMode;
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
+    const startButton = document.getElementById("start-draw");
+    if (startButton) {
+      startButton.disabled = isChosen;
+      startButton.textContent = isChosen ? "Start reading" : "Draw cards";
+      if (isChosen) startButton.setAttribute("aria-describedby", "home-step-chosen");
+      else startButton.removeAttribute("aria-describedby");
     }
+    const chosenStep = document.getElementById("home-step-chosen");
+    if (chosenStep) chosenStep.querySelector("p").textContent = `Choose ${appState.draft.cardCount} cards. Card selection is not available yet. Switch to Random draw to draw cards.`;
   };
 
   questionInput?.addEventListener("input", (e) => {
     appState.draft.question = e.target.value;
+    updateSteps();
   });
 
   questionInput?.addEventListener("keydown", (event) => {
@@ -608,6 +633,15 @@ function bindNew() {
         b.classList.toggle("selected", isThis);
         b.setAttribute("aria-pressed", String(isThis));
       });
+      updateSteps();
+    });
+  });
+
+  document.querySelectorAll(".mode-btn").forEach((button) => {
+    button.addEventListener("click", () => {
+      const mode = button.getAttribute("data-selection-mode");
+      if (mode === appState.draft.selectionMode) return;
+      appState.draft = changeSelectionMode(appState.draft, mode);
       updateSteps();
     });
   });

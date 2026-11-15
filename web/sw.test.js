@@ -71,6 +71,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
   const obsolete = [
     "card-reader-app-shell-v1",
     "card-reader-app-shell-v3",
+    "card-reader-app-shell-v4",
     "card-reader-deck-assets-v1",
     "card-reader-deck-assets-v2",
     "app-shell-v1",
@@ -80,7 +81,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "deck-assets-v2",
   ];
   const preserved = [
-    "card-reader-app-shell-v4",
+    "card-reader-app-shell-v5",
     "card-reader-deck-assets-v3",
     "another-app-cache",
     "app-shell-v4",
@@ -100,7 +101,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
 
 test("activation claims clients when there are no obsolete caches", async () => {
   const harness = createServiceWorkerHarness({
-    cacheNames: ["card-reader-app-shell-v4", "card-reader-deck-assets-v3", "unrelated"],
+    cacheNames: ["card-reader-app-shell-v5", "card-reader-deck-assets-v3", "unrelated"],
   });
 
   await harness.dispatch("activate");
@@ -318,6 +319,7 @@ test("discovery persists query variants and survives offline requests and worker
   assert.deepEqual(await offline.context.fetchDeckDefinitionsForCache(), customDecks);
   await offline.dispatch("install");
   assert.ok(harness.shellFiles.includes("/deck-cache.js"));
+  assert.ok(harness.shellFiles.includes("/reading-draft.js"));
 });
 
 test("invalid discovery and HTTP failures never overwrite last good discovery", async () => {

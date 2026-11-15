@@ -1,4 +1,4 @@
-const APP_CACHE = "card-reader-app-shell-v4";
+const APP_CACHE = "card-reader-app-shell-v5";
 const DECK_CACHE = "card-reader-deck-assets-v3";
 const LEGACY_CACHES = new Set([
   "app-shell-v1", "app-shell-v2", "app-shell-v3",
@@ -10,6 +10,7 @@ const SHELL_FILES = [
   "/index.html",
   "/styles.css",
   "/app.js",
+  "/reading-draft.js",
   "/deck-cache.js",
   "/app-core.js",
   "/app-ui.js",
