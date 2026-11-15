@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import * as core from "./app-core.js";
-import { renderChosenCards, renderChosenGallery } from "./chosen-cards-ui.js";
+import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "./chosen-cards-ui.js";
 import {
   createReadingDraft,
+  addChosenCard,
+  removeChosenCard,
   changeSelectionMode,
   changeDraftDeck,
   changeDraftCount,
@@ -42,8 +44,13 @@ function setup({ cache = async () => {} } = {}) {
     getAttribute(name) { return this.attrs[name]; }
     setAttribute(name, value) { this.attrs[name] = value; }
     removeAttribute(name) { delete this.attrs[name]; }
-    addEventListener(name, fn) { this.listeners.set(name, fn); }
-    async emit(name, event = {}) { return this.listeners.get(name)?.({ target: this, preventDefault() {}, ...event }); }
+    addEventListener(name, fn) {
+      if (!this.listeners.has(name)) this.listeners.set(name, []);
+      this.listeners.get(name).push(fn);
+    }
+    async emit(name, event = {}) {
+      for (const fn of this.listeners.get(name) || []) await fn({ target: this, preventDefault() {}, ...event });
+    }
     focus() { document.activeElement = this; }
     blur() { if (document.activeElement === this) document.activeElement = null; }
     descendants() { return this.children.filter((child) => child instanceof Element).flatMap((child) => [child, ...child.descendants()]); }
@@ -81,8 +88,8 @@ function setup({ cache = async () => {} } = {}) {
     body: { classList: { toggle() {} } },
   };
   const context = createContext({
-    ...core, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, document,
-    renderChosenCards, renderChosenGallery,
+    ...core, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, document,
+    renderChosenCards, renderChosenGallery, renderChosenSelection,
     navigator: { onLine: true },
     window: { location: { pathname: "/new" }, scrollY: 0, scrollTo() {} },
     requestAnimationFrame(fn) { fn(); },
@@ -180,7 +187,7 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   assert.equal(h.get("start-draw").disabled, true);
   assert.equal(visible(h, "chosen"), true);
   assert.equal(h.get("start-draw").getAttribute("aria-describedby"), "chosen-availability");
-  assert.match(h.app.innerHTML, /Card selection is not available yet/);
+  assert.match(h.app.innerHTML, /Starting a chosen reading is not available yet/);
   await h.mode("random").emit("click");
   assert.equal(selection(h), before);
   assert.equal(h.run("appState.draft.chosenCardIds.length"), 0);
@@ -341,16 +348,16 @@ test("consecutive gallery inputs preserve controls, focus, exact value and full 
     assert.equal(h.get("chosen-search"), search);
     assert.equal(h.get("chosen-selection"), summary);
   }
-  for (const button of [...gallery.querySelectorAll("button"), ...summary.querySelectorAll("button")]) await button.emit("click");
+  for (const button of gallery.querySelectorAll("button")) await button.emit("click");
   assert.deepEqual(draft(h).chosenCardIds, before.chosenCardIds);
   assert.equal(h.get("start-draw").disabled, true); // complete seeded selection is still unavailable
-  assert.match(h.get("chosen-availability").textContent, /Card selection is not available yet/);
+  assert.match(h.get("chosen-availability").textContent, /already selected.*Remove/);
   await h.get("start-draw").emit("click");
   await h.get("question").emit("keydown", { key: "Enter" });
   assert.deepEqual(h.calls, { cache: 0, draw: 0, routes: [] });
 });
 
-test("an eligible unselected gallery card remains inert below the requested count", async () => {
+test("an eligible gallery click replaces the draft and updates ordered selection and pressed positions", async () => {
   const h = setup();
   populateDraft(h);
   h.run('appState.draft.chosenCardIds = ["three", "one"]; appState.draft.gallerySearch = ""');
@@ -373,10 +380,177 @@ test("an eligible unselected gallery card remains inert below the requested coun
     .find((node) => node.getAttribute("data-choose-card-id") === "two");
   assert.equal(eligible.disabled, false);
   assert.match(eligible.getAttribute("aria-label"), /The Moon — Not selected/);
+  h.run("globalThis.previousDraft = appState.draft");
+  const previousSnapshot = draft(h);
   await eligible.emit("click");
+  assert.deepEqual(JSON.parse(h.run("JSON.stringify(previousDraft)")), previousSnapshot);
+  assert.equal(h.run("appState.draft === previousDraft"), false);
+  assert.deepEqual(draft(h), { ...before, chosenCardIds: ["three", "one", "two"] });
+  assert.deepEqual(summaryState().map((card) => card.id), ["three", "one", "two"]);
+  assert.deepEqual(galleryState().map((card) => card.pressed), ["true", "true", "true"]);
+  assert.match(galleryState()[1].label, /Selected position 3/);
+  assert.match(h.get("chosen-gallery-help").textContent, /3 of 3 cards selected/);
+  assert.equal(h.get("start-draw").disabled, true);
+  await h.get("start-draw").emit("click");
+  await h.get("question").emit("keydown", { key: "Enter" });
+  assert.deepEqual(h.calls, { cache: 0, draw: 0, routes: [] });
+});
+
+function chosenButton(h, id, remove = false) {
+  return h.get(remove ? "chosen-selection" : "chosen-gallery").querySelectorAll("button")
+    .find((button) => button.getAttribute(remove ? "data-remove-chosen-card-id" : "data-choose-card-id") === id);
+}
+
+for (const removed of ["three", "one", "two"]) {
+  test(`removing ${removed} compacts every position and re-adds at the end even through filtering`, async () => {
+    const h = setup();
+    populateDraft(h);
+    const before = draft(h);
+    const search = h.get("chosen-search");
+    search.focus();
+    let inputs = 0;
+    search.addEventListener("input", () => inputs++);
+    search.value = "no results";
+    await search.emit("input");
+    h.run("globalThis.previousDraft = appState.draft");
+    const previousSnapshot = draft(h);
+    await chosenButton(h, removed, true).emit("click");
+    assert.deepEqual(JSON.parse(h.run("JSON.stringify(previousDraft)")), previousSnapshot);
+    const remaining = before.chosenCardIds.filter((id) => id !== removed);
+    assert.equal(h.run("appState.draft === previousDraft"), false);
+    assert.deepEqual(draft(h), { ...before, gallerySearch: "no results", chosenCardIds: remaining });
+    assert.match(h.get("chosen-gallery").textContent, /No cards match/);
+    const rows = h.get("chosen-selection").querySelectorAll("li");
+    assert.deepEqual(rows.map((row) => row.getAttribute("data-card-id")), remaining);
+    rows.forEach((row, index) => assert.match(row.textContent, new RegExp(`Position ${index + 1}:`)));
+    search.value = "";
+    await search.emit("input");
+    assert.equal(chosenButton(h, removed).getAttribute("aria-pressed"), "false");
+    await chosenButton(h, removed).emit("click");
+    assert.deepEqual(draft(h).chosenCardIds, [...remaining, removed]);
+    assert.equal(h.get("chosen-search"), search);
+    assert.equal(h.document.activeElement, search);
+    assert.equal(inputs, 2);
+    assert.equal(search.value, "");
+  });
+}
+
+test("duplicate and capacity feedback leave the draft intact and over-capacity removal stays available", async () => {
+  const h = setup();
+  populateDraft(h);
+  await h.document.querySelectorAll(".count-btn")[0].emit("click");
+  const search = h.get("chosen-search");
+  search.value = "";
+  await search.emit("input");
+  const before = draft(h);
+  h.run("globalThis.previousDraft = appState.draft");
+  await chosenButton(h, "one").emit("click");
+  assert.match(h.get("chosen-availability").textContent, /already selected.*Remove/);
+  assert.equal(h.get("chosen-availability").getAttribute("role"), "status");
   assert.deepEqual(draft(h), before);
-  assert.deepEqual(summaryState(), summaryBefore);
-  assert.deepEqual(galleryState(), galleryBefore);
+  assert.equal(h.run("appState.draft === previousDraft"), true);
+  await chosenButton(h, "three", true).emit("click");
+  assert.deepEqual(draft(h).chosenCardIds, ["one", "two"]);
+  const over = draft(h);
+  h.run("globalThis.previousDraft = appState.draft");
+  await chosenButton(h, "three").emit("click");
+  assert.match(h.get("chosen-availability").textContent, /Selection is full.*Remove.*increase/);
+  assert.deepEqual(draft(h), over);
+  assert.equal(h.run("appState.draft === previousDraft"), true);
+  await chosenButton(h, "one", true).emit("click");
+  await chosenButton(h, "two", true).emit("click");
+  assert.deepEqual(draft(h).chosenCardIds, []);
+  assert.match(h.get("chosen-selection-empty").textContent, /No cards selected/);
+  await chosenButton(h, "three").emit("click");
+  assert.deepEqual(draft(h).chosenCardIds, ["three"]);
+  const full = draft(h);
+  h.run("globalThis.previousDraft = appState.draft");
+  await chosenButton(h, "one").emit("click");
+  assert.match(h.get("chosen-availability").textContent, /Selection is full.*Remove.*increase/);
+  assert.deepEqual(draft(h), full);
+  assert.equal(h.run("appState.draft === previousDraft"), true);
+  assert.equal(chosenButton(h, "three", true).disabled, false);
+});
+
+test("increasing count after a rejected click retains choices and rebinds capacity-limited selection", async () => {
+  const h = setup();
+  await h.ready();
+  await h.document.querySelectorAll(".count-btn")[0].emit("click");
+  await h.mode("choose").emit("click");
+  await chosenButton(h, "one").emit("click");
+  const atOne = draft(h);
+  h.run("globalThis.previousDraft = appState.draft");
+  await chosenButton(h, "two").emit("click");
+  assert.match(h.get("chosen-availability").textContent, /Selection is full.*Remove.*increase/);
+  assert.equal(h.get("chosen-availability").getAttribute("role"), "status");
+  assert.equal(h.run("appState.draft === previousDraft"), true);
+  assert.deepEqual(draft(h), atOne);
+  await h.document.querySelectorAll(".count-btn")[1].emit("click");
+  assert.deepEqual(draft(h), { ...atOne, cardCount: 2 });
+  await chosenButton(h, "two").emit("click");
+  assert.deepEqual(draft(h), { ...atOne, cardCount: 2, chosenCardIds: ["one", "two"] });
+  assert.deepEqual(h.get("chosen-selection").querySelectorAll("li").map((row) => row.getAttribute("data-card-id")), ["one", "two"]);
+  assert.match(h.get("chosen-gallery-help").textContent, /2 of 2 cards selected/);
+  const atTwo = draft(h);
+  h.run("globalThis.previousDraft = appState.draft");
+  await chosenButton(h, "three").emit("click");
+  assert.equal(h.run("appState.draft === previousDraft"), true);
+  assert.deepEqual(draft(h), atTwo);
+  assert.match(h.get("chosen-availability").textContent, /Selection is full.*Remove.*increase/);
+});
+
+test("a gallery image click selects exactly its containing card", async () => {
+  const h = setup();
+  await h.ready();
+  await h.mode("choose").emit("click");
+  const before = draft(h);
+  const button = chosenButton(h, "two");
+  const image = button.querySelector("img");
+  assert.ok(image);
+  await button.emit("click", { target: image });
+  assert.deepEqual(draft(h), { ...before, chosenCardIds: ["two"] });
+  assert.equal(chosenButton(h, "two").getAttribute("aria-pressed"), "true");
+  assert.match(chosenButton(h, "two").getAttribute("aria-label"), /Selected position 1/);
+  assert.equal(chosenButton(h, "one").getAttribute("aria-pressed"), "false");
+  assert.equal(chosenButton(h, "three").getAttribute("aria-pressed"), "false");
+  assert.deepEqual(h.get("chosen-selection").querySelectorAll("li").map((row) => row.getAttribute("data-card-id")), ["two"]);
+  assert.match(h.get("chosen-gallery-help").textContent, /1 of 3 cards selected/);
+});
+
+test("equal names use independent IDs through filtering and setup lifecycle rebindings", async () => {
+  const h = setup();
+  await h.ready();
+  h.run('appState.decks[0].cards[1].name = "The Sun"');
+  await h.mode("choose").emit("click");
+  const exercise = async (ids) => {
+    const search = h.get("chosen-search");
+    search.value = "sun";
+    await search.emit("input");
+    for (const id of ids) await chosenButton(h, id).emit("click");
+    assert.deepEqual(draft(h).chosenCardIds, ids);
+    for (const id of ids) assert.equal(chosenButton(h, id).getAttribute("aria-pressed"), "true");
+    for (const [index, id] of ids.entries()) {
+      await chosenButton(h, id, true).emit("click");
+      assert.deepEqual(draft(h).chosenCardIds, ids.slice(index + 1));
+      assert.equal(chosenButton(h, id).getAttribute("aria-pressed"), "false");
+      for (const remaining of ids.slice(index + 1)) {
+        assert.equal(chosenButton(h, remaining).getAttribute("aria-pressed"), "true");
+        assert.match(chosenButton(h, remaining).getAttribute("aria-label"), /Selected position 1/);
+      }
+    }
+    assert.deepEqual(draft(h).chosenCardIds, []);
+    for (const id of ids) assert.equal(chosenButton(h, id).getAttribute("aria-pressed"), "false");
+  };
+  await exercise(["two", "one"]);
+  await h.document.querySelectorAll(".count-btn")[4].emit("click");
+  await exercise(["one", "two"]);
+  h.rerender();
+  await exercise(["two", "one"]);
+  await h.mode("random").emit("click");
+  await h.mode("choose").emit("click");
+  await exercise(["one", "two"]);
+  await h.document.querySelectorAll(".deck-tile")[1].emit("click");
+  await exercise(["foreign"]);
 });
 
 test("necessary panel rebuilds rebind search and preserve or reset its draft state", async () => {

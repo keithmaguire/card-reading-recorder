@@ -74,6 +74,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "card-reader-app-shell-v4",
     "card-reader-app-shell-v5",
     "card-reader-app-shell-v6",
+    "card-reader-app-shell-v7",
     "card-reader-deck-assets-v1",
     "card-reader-deck-assets-v2",
     "app-shell-v1",
@@ -83,7 +84,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "deck-assets-v2",
   ];
   const preserved = [
-    "card-reader-app-shell-v7",
+    "card-reader-app-shell-v8",
     "card-reader-deck-assets-v3",
     "another-app-cache",
     "app-shell-v4",
@@ -103,7 +104,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
 
 test("activation claims clients when there are no obsolete caches", async () => {
   const harness = createServiceWorkerHarness({
-    cacheNames: ["card-reader-app-shell-v7", "card-reader-deck-assets-v3", "unrelated"],
+    cacheNames: ["card-reader-app-shell-v8", "card-reader-deck-assets-v3", "unrelated"],
   });
 
   await harness.dispatch("activate");
@@ -163,15 +164,16 @@ function discoveryHarness({ caches, fetch } = {}) {
 
 test("install precaches imported setup modules for offline fetch and preserves them on activation", async () => {
   const harness = discoveryHarness({ fetch: async () => { throw new Error("offline"); } });
-  await harness.storage.open("card-reader-app-shell-v6");
+  await harness.storage.open("card-reader-app-shell-v7");
+  await harness.storage.open("card-reader-deck-assets-v3");
   await harness.storage.open("unrelated");
   await harness.dispatch("install");
   // Include transitive imports, not only the new renderer entry point.
   const modules = ["/app.js", "/chosen-cards-ui.js", "/reading-draft.js", "/deck-cache.js", "/app-core.js", "/app-ui.js", "/app-share.js"];
   for (const module of modules) assert.ok(harness.shellFiles.includes(module), module);
   await harness.dispatch("activate");
-  assert.equal(harness.stores.has("card-reader-app-shell-v6"), false);
-  for (const name of ["card-reader-app-shell-v7", "card-reader-deck-assets-v3", "unrelated"]) assert.equal(harness.stores.has(name), true);
+  assert.equal(harness.stores.has("card-reader-app-shell-v7"), false);
+  for (const name of ["card-reader-app-shell-v8", "card-reader-deck-assets-v3", "unrelated"]) assert.equal(harness.stores.has(name), true);
   for (const module of modules) {
     const response = await harness.request(module);
     assert.equal(response.status, 200);

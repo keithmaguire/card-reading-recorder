@@ -15,9 +15,11 @@ import {
   sanitizeFilename,
 } from "/app-core.js";
 import { buildSharePreviewMarkup, createShareContent } from "/app-share.js";
-import { renderChosenCards, renderChosenGallery } from "/chosen-cards-ui.js";
+import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "/chosen-cards-ui.js";
 import {
   createReadingDraft,
+  addChosenCard,
+  removeChosenCard,
   changeSelectionMode,
   changeDraftDeck,
   changeDraftCount,
@@ -483,7 +485,7 @@ function bindHome() {
 function renderChosenSetup() {
   const deck = appState.decks.find((deck) => deck.id === appState.draft.deckId);
   return `
-    <p id="chosen-availability" role="status">Choose ${appState.draft.cardCount} cards. Card selection is not available yet. Switch to Random draw to draw cards.</p>
+    <p id="chosen-availability" role="status">Choose ${appState.draft.cardCount} cards in reading order; remove cards below to change your selection. Starting a chosen reading is not available yet. Switch to Random draw to draw cards.</p>
     ${appState.draft.selectionMode === "choose" && deck ? renderChosenCards(deck, appState.draft) : ""}
   `;
 }
@@ -585,17 +587,59 @@ function bindNew() {
     appState.draft.selectionMode, appState.draft.deckId, appState.draft.cardCount,
   ]);
   let renderedChosenKey = chosenSetupKey();
-  const bindChosenSearch = () => {
-    document.getElementById("chosen-search")?.addEventListener("input", (event) => {
-      appState.draft.gallerySearch = event.target.value;
-      const deck = appState.decks.find((deck) => deck.id === appState.draft.deckId);
-      if (!deck) return;
-      const gallery = renderChosenGallery(deck, appState.draft);
-      document.getElementById("chosen-gallery").innerHTML = gallery.html;
-      document.getElementById("chosen-gallery-count").textContent = gallery.count;
+  const refreshChosenGallery = (deck) => {
+    const gallery = renderChosenGallery(deck, appState.draft);
+    const galleryNode = document.getElementById("chosen-gallery");
+    galleryNode.innerHTML = gallery.html;
+    document.getElementById("chosen-gallery-count").textContent = gallery.count;
+    galleryNode.querySelectorAll("button").forEach((button) => {
+      button.addEventListener("click", () => {
+        const cardId = button.getAttribute("data-choose-card-id");
+        const status = document.getElementById("chosen-availability");
+        if (appState.draft.chosenCardIds.includes(cardId)) {
+          status.textContent = "This card is already selected. Remove it below before selecting it again.";
+          return;
+        }
+        if (appState.draft.chosenCardIds.length >= appState.draft.cardCount) {
+          status.textContent = `Selection is full (${appState.draft.cardCount} cards). Remove a selected card below or increase the card count.`;
+          return;
+        }
+        const next = addChosenCard(appState.draft, deck, cardId);
+        if (next === appState.draft) return;
+        appState.draft = next;
+        refreshChosenSelection(deck);
+        status.textContent = "Card selected. Starting a chosen reading is not available yet.";
+      });
     });
   };
-  bindChosenSearch();
+  const refreshChosenSelection = (deck) => {
+    refreshChosenGallery(deck);
+    const selection = renderChosenSelection(deck, appState.draft);
+    document.getElementById("chosen-gallery-help").textContent = selection.help;
+    document.getElementById("chosen-selection-empty").textContent = selection.empty;
+    const summary = document.getElementById("chosen-selection");
+    summary.innerHTML = selection.html;
+    summary.querySelectorAll("button").forEach((button) => {
+      button.addEventListener("click", () => {
+        const next = removeChosenCard(appState.draft, button.getAttribute("data-remove-chosen-card-id"));
+        if (next === appState.draft) return;
+        appState.draft = next;
+        refreshChosenSelection(deck);
+        document.getElementById("chosen-availability").textContent = "Card removed. Choose cards in reading order. Starting a chosen reading is not available yet.";
+      });
+    });
+  };
+  const bindChosenControls = () => {
+    const search = document.getElementById("chosen-search");
+    const deck = appState.decks.find((deck) => deck.id === appState.draft.deckId);
+    if (!search || !deck) return;
+    refreshChosenSelection(deck);
+    search.addEventListener("input", (event) => {
+      appState.draft.gallerySearch = event.target.value;
+      refreshChosenGallery(deck);
+    });
+  };
+  bindChosenControls();
 
   const updateSteps = () => {
     const hasQ = (questionInput?.value || "").trim().length > 0;
@@ -630,7 +674,7 @@ function bindNew() {
     if (chosenStep && renderedChosenKey !== chosenSetupKey()) {
       chosenStep.innerHTML = renderChosenSetup();
       renderedChosenKey = chosenSetupKey();
-      bindChosenSearch();
+      bindChosenControls();
     }
   };
 

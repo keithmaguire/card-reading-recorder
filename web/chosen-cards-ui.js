@@ -32,10 +32,9 @@ export function renderChosenGallery(deck, draft, visibleCards = filterChosenCard
 }
 
 /** Selection order always comes from the draft, independently of the gallery. */
-export function renderChosenCards(deck, draft, visibleCards) {
+export function renderChosenSelection(deck, draft) {
   const cardsById = new Map(deck.cards.map((card) => [card.id, card]));
   const chosenCards = draft.chosenCardIds.map((id) => cardsById.get(id)).filter(Boolean);
-  const gallery = renderChosenGallery(deck, draft, visibleCards);
   const selection = chosenCards.map((card, index) => `
     <li class="chosen-selection-item" data-card-id="${escapeHtml(card.id)}">
       <span class="chosen-selection-name">Position ${index + 1}: ${escapeHtml(card.name)}</span>
@@ -43,19 +42,29 @@ export function renderChosenCards(deck, draft, visibleCards) {
     </li>
   `.trim()).join("");
 
+  return {
+    html: selection,
+    empty: chosenCards.length ? "" : "No cards selected yet.",
+    help: `${chosenCards.length} of ${draft.cardCount} cards selected. Choose cards in reading order. Selected positions appear on each card; remove cards below.`,
+  };
+}
+
+export function renderChosenCards(deck, draft, visibleCards) {
+  const gallery = renderChosenGallery(deck, draft, visibleCards);
+  const selection = renderChosenSelection(deck, draft);
   return `
     <section class="chosen-cards" aria-label="Choose cards">
       <label for="chosen-search">Search cards
         <input id="chosen-search" type="search" value="${escapeHtml(draft.gallerySearch)}" aria-controls="chosen-gallery" aria-describedby="chosen-gallery-count" />
       </label>
       <p id="chosen-gallery-count" class="muted" role="status">${gallery.count}</p>
-      <p id="chosen-gallery-help" class="muted">${chosenCards.length} of ${escapeHtml(draft.cardCount)} cards selected. Choose cards in reading order. Selected positions appear on each card; remove cards below.</p>
+      <p id="chosen-gallery-help" class="muted">${escapeHtml(selection.help)}</p>
       <div id="chosen-gallery" class="chosen-gallery" role="group" aria-label="Cards in selected deck" aria-describedby="chosen-gallery-help">
         ${gallery.html}
       </div>
       <h3 id="chosen-selection-heading">Selected cards</h3>
-      ${chosenCards.length ? "" : '<p class="muted">No cards selected yet.</p>'}
-      <ol id="chosen-selection" class="chosen-selection" aria-labelledby="chosen-selection-heading">${selection}</ol>
+      <p id="chosen-selection-empty" class="muted">${selection.empty}</p>
+      <ol id="chosen-selection" class="chosen-selection" aria-labelledby="chosen-selection-heading">${selection.html}</ol>
     </section>
   `.trim();
 }
