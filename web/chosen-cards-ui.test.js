@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { renderChosenCards } from "./chosen-cards-ui.js";
+import { filterChosenCards, renderChosenCards } from "./chosen-cards-ui.js";
 
 const deck = {
   id: "selected-deck",
@@ -126,6 +126,13 @@ test("accessibility references resolve to search context and the selection headi
   const gallery = elementById(reference(search[0], "aria-controls"));
   assert.equal(gallery[1], "div");
   assert.match(gallery[0], /class="chosen-gallery"/);
+  assert.match(gallery[0], /role="group"/);
+  assert.match(gallery[0], /aria-label="Cards in selected deck"/);
+  const ids = [...html.matchAll(/\sid="([^"]*)"/g)].map((match) => match[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const reference of html.matchAll(/(?:for|aria-controls|aria-describedby|aria-labelledby)="([^"]+)"/g)) {
+    for (const id of reference[1].split(/\s+/)) elementById(id);
+  }
   const count = elementById(reference(search[0], "aria-describedby"));
   assert.equal(count[1], "p");
   assert.match(count[0], /role="status"/);
@@ -193,6 +200,23 @@ test("escapes search, card identities, names and image attributes", () => {
   assert.doesNotMatch(html, /A&<>/);
   assert.match(html, /<label for="chosen-search">Search cards/);
   assert.match(html, /id="chosen-search" type="search"/);
+});
+
+test("search derives a case-insensitive name-only view without mutating ordered choices", () => {
+  const namedDeck = Object.freeze({ cards: Object.freeze([
+    Object.freeze({ id: "moon-id", name: "The Sun", imagePath: "/moon.jpg" }),
+    Object.freeze({ id: "sun-id", name: "The Moon", imagePath: "/sun.jpg" }),
+  ]) });
+  const chosenCardIds = Object.freeze(["sun-id", "moon-id"]);
+  for (const [query, expected] of [["sUn", ["moon-id"]], ["MOON", ["sun-id"]], ["sun-id", []], ["moon.jpg", []], ["missing", []], ["", ["moon-id", "sun-id"]]]) {
+    const state = Object.freeze({ ...draft, gallerySearch: query, chosenCardIds });
+    assert.deepEqual(filterChosenCards(namedDeck, query).map((card) => card.id), expected);
+    const html = renderChosenCards(namedDeck, state);
+    assert.deepEqual(galleryButtons(html).map((button) => button[1]), expected);
+    assert.deepEqual(selectionIds(html), chosenCardIds);
+    assert.ok(html.includes(`Showing ${expected.length} of 2 cards.`));
+    if (!expected.length) assert.match(html, /No cards match your search/);
+  }
 });
 
 test("missing images have a readable placeholder and retain the name", () => {

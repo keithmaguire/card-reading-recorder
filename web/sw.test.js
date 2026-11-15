@@ -73,6 +73,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "card-reader-app-shell-v3",
     "card-reader-app-shell-v4",
     "card-reader-app-shell-v5",
+    "card-reader-app-shell-v6",
     "card-reader-deck-assets-v1",
     "card-reader-deck-assets-v2",
     "app-shell-v1",
@@ -82,7 +83,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "deck-assets-v2",
   ];
   const preserved = [
-    "card-reader-app-shell-v6",
+    "card-reader-app-shell-v7",
     "card-reader-deck-assets-v3",
     "another-app-cache",
     "app-shell-v4",
@@ -102,7 +103,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
 
 test("activation claims clients when there are no obsolete caches", async () => {
   const harness = createServiceWorkerHarness({
-    cacheNames: ["card-reader-app-shell-v6", "card-reader-deck-assets-v3", "unrelated"],
+    cacheNames: ["card-reader-app-shell-v7", "card-reader-deck-assets-v3", "unrelated"],
   });
 
   await harness.dispatch("activate");
@@ -124,6 +125,11 @@ function discoveryHarness({ caches, fetch } = {}) {
   const storage = caches || {
     async keys() { return [...stores.keys()]; },
     async delete(name) { return stores.delete(name); },
+    async match(key) {
+      for (const entries of stores.values()) {
+        if (entries.has(cacheKey(key))) return entries.get(cacheKey(key)).clone();
+      }
+    },
     async open(name) {
       if (!stores.has(name)) stores.set(name, new Map());
       const entries = stores.get(name);
@@ -137,7 +143,10 @@ function discoveryHarness({ caches, fetch } = {}) {
           writes.push({ name, key });
           entries.set(key, response.clone());
         },
-        async addAll(files) { shellFiles.push(...files); },
+        async addAll(files) {
+          shellFiles.push(...files);
+          for (const file of files) entries.set(cacheKey(file), new Response(`shell:${file}`));
+        },
       };
     },
   };
@@ -151,6 +160,24 @@ function discoveryHarness({ caches, fetch } = {}) {
     },
   };
 }
+
+test("install precaches imported setup modules for offline fetch and preserves them on activation", async () => {
+  const harness = discoveryHarness({ fetch: async () => { throw new Error("offline"); } });
+  await harness.storage.open("card-reader-app-shell-v6");
+  await harness.storage.open("unrelated");
+  await harness.dispatch("install");
+  // Include transitive imports, not only the new renderer entry point.
+  const modules = ["/app.js", "/chosen-cards-ui.js", "/reading-draft.js", "/deck-cache.js", "/app-core.js", "/app-ui.js", "/app-share.js"];
+  for (const module of modules) assert.ok(harness.shellFiles.includes(module), module);
+  await harness.dispatch("activate");
+  assert.equal(harness.stores.has("card-reader-app-shell-v6"), false);
+  for (const name of ["card-reader-app-shell-v7", "card-reader-deck-assets-v3", "unrelated"]) assert.equal(harness.stores.has(name), true);
+  for (const module of modules) {
+    const response = await harness.request(module);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), `shell:${module}`);
+  }
+});
 
 const manifestPath = "/decks/custom/cards.json";
 const imagePath = "/decks/custom/card.jpg";

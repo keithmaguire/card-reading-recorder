@@ -15,6 +15,7 @@ import {
   sanitizeFilename,
 } from "/app-core.js";
 import { buildSharePreviewMarkup, createShareContent } from "/app-share.js";
+import { renderChosenCards, renderChosenGallery } from "/chosen-cards-ui.js";
 import {
   createReadingDraft,
   changeSelectionMode,
@@ -479,6 +480,14 @@ function bindHome() {
   document.getElementById("tile-browse")?.addEventListener("click", () => navigate(APP_ROUTES.BROWSE));
 }
 
+function renderChosenSetup() {
+  const deck = appState.decks.find((deck) => deck.id === appState.draft.deckId);
+  return `
+    <p id="chosen-availability" role="status">Choose ${appState.draft.cardCount} cards. Card selection is not available yet. Switch to Random draw to draw cards.</p>
+    ${appState.draft.selectionMode === "choose" && deck ? renderChosenCards(deck, appState.draft) : ""}
+  `;
+}
+
 function renderNew() {
   const hasQuestion = appState.draft.question.trim().length > 0;
   const hasDeck = Boolean(appState.draft.deckId);
@@ -528,12 +537,12 @@ function renderNew() {
       </div>
 
       <div class="home-step${showCount && isChosen ? "" : " step-hidden"}" id="home-step-chosen">
-        <p>Choose ${appState.draft.cardCount} cards. Card selection is not available yet. Switch to Random draw to draw cards.</p>
+        ${renderChosenSetup()}
       </div>
 
       <div class="home-step${showDraw ? "" : " step-hidden"}" id="home-step-draw">
         <div class="button-row">
-          <button id="start-draw" type="button"${isChosen ? ' disabled aria-describedby="home-step-chosen"' : ""}>${isChosen ? "Start reading" : "Draw cards"}</button>
+          <button id="start-draw" type="button"${isChosen ? ' disabled aria-describedby="chosen-availability"' : ""}>${isChosen ? "Start reading" : "Draw cards"}</button>
         </div>
       </div>
     `,
@@ -572,6 +581,22 @@ function bindNew() {
     navigate(APP_ROUTES.DRAW);
   };
 
+  const chosenSetupKey = () => JSON.stringify([
+    appState.draft.selectionMode, appState.draft.deckId, appState.draft.cardCount,
+  ]);
+  let renderedChosenKey = chosenSetupKey();
+  const bindChosenSearch = () => {
+    document.getElementById("chosen-search")?.addEventListener("input", (event) => {
+      appState.draft.gallerySearch = event.target.value;
+      const deck = appState.decks.find((deck) => deck.id === appState.draft.deckId);
+      if (!deck) return;
+      const gallery = renderChosenGallery(deck, appState.draft);
+      document.getElementById("chosen-gallery").innerHTML = gallery.html;
+      document.getElementById("chosen-gallery-count").textContent = gallery.count;
+    });
+  };
+  bindChosenSearch();
+
   const updateSteps = () => {
     const hasQ = (questionInput?.value || "").trim().length > 0;
     const hasDeck = Boolean(appState.draft.deckId);
@@ -598,11 +623,15 @@ function bindNew() {
     if (startButton) {
       startButton.disabled = isChosen;
       startButton.textContent = isChosen ? "Start reading" : "Draw cards";
-      if (isChosen) startButton.setAttribute("aria-describedby", "home-step-chosen");
+      if (isChosen) startButton.setAttribute("aria-describedby", "chosen-availability");
       else startButton.removeAttribute("aria-describedby");
     }
     const chosenStep = document.getElementById("home-step-chosen");
-    if (chosenStep) chosenStep.querySelector("p").textContent = `Choose ${appState.draft.cardCount} cards. Card selection is not available yet. Switch to Random draw to draw cards.`;
+    if (chosenStep && renderedChosenKey !== chosenSetupKey()) {
+      chosenStep.innerHTML = renderChosenSetup();
+      renderedChosenKey = chosenSetupKey();
+      bindChosenSearch();
+    }
   };
 
   questionInput?.addEventListener("input", (e) => {

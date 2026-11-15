@@ -1,16 +1,15 @@
 import { escapeHtml } from "./app-core.js";
 
-/**
- * Render chosen-card setup without filtering, mutating state, or binding events.
- * visibleCards supplies gallery IDs only; all displayed metadata comes from deck.
- * Selection order always comes from draft.chosenCardIds, not gallery order.
- */
-export function renderChosenCards(deck, draft, visibleCards = deck.cards) {
-  const cardsById = new Map(deck.cards.map((card) => [card.id, card]));
-  const chosenCards = draft.chosenCardIds
-    .map((id) => cardsById.get(id))
-    .filter(Boolean);
-  const positions = new Map(chosenCards.map((card, index) => [card.id, index + 1]));
+/** Derived gallery only: never search IDs, image paths, or the ordered selection. */
+export function filterChosenCards(deck, search) {
+  const query = search.toLowerCase();
+  return deck.cards.filter((card) => card.name.toLowerCase().includes(query));
+}
+
+/** Render the replaceable gallery and count without touching setup controls. */
+export function renderChosenGallery(deck, draft, visibleCards = filterChosenCards(deck, draft.gallerySearch)) {
+  const deckIds = new Set(deck.cards.map((card) => card.id));
+  const positions = new Map(draft.chosenCardIds.filter((id) => deckIds.has(id)).map((id, index) => [id, index + 1]));
   const visibleIds = new Set(visibleCards.map((card) => card.id));
   const galleryCards = deck.cards.filter((card) => visibleIds.has(card.id));
 
@@ -26,6 +25,17 @@ export function renderChosenCards(deck, draft, visibleCards = deck.cards) {
     `.trim();
   }).join("");
 
+  return {
+    html: gallery || '<p class="chosen-no-results">No cards match your search.</p>',
+    count: `Showing ${galleryCards.length} of ${deck.cards.length} cards.`,
+  };
+}
+
+/** Selection order always comes from the draft, independently of the gallery. */
+export function renderChosenCards(deck, draft, visibleCards) {
+  const cardsById = new Map(deck.cards.map((card) => [card.id, card]));
+  const chosenCards = draft.chosenCardIds.map((id) => cardsById.get(id)).filter(Boolean);
+  const gallery = renderChosenGallery(deck, draft, visibleCards);
   const selection = chosenCards.map((card, index) => `
     <li class="chosen-selection-item" data-card-id="${escapeHtml(card.id)}">
       <span class="chosen-selection-name">Position ${index + 1}: ${escapeHtml(card.name)}</span>
@@ -38,10 +48,10 @@ export function renderChosenCards(deck, draft, visibleCards = deck.cards) {
       <label for="chosen-search">Search cards
         <input id="chosen-search" type="search" value="${escapeHtml(draft.gallerySearch)}" aria-controls="chosen-gallery" aria-describedby="chosen-gallery-count" />
       </label>
-      <p id="chosen-gallery-count" class="muted" role="status">Showing ${galleryCards.length} of ${deck.cards.length} cards.</p>
+      <p id="chosen-gallery-count" class="muted" role="status">${gallery.count}</p>
       <p id="chosen-gallery-help" class="muted">${chosenCards.length} of ${escapeHtml(draft.cardCount)} cards selected. Choose cards in reading order. Selected positions appear on each card; remove cards below.</p>
-      <div id="chosen-gallery" class="chosen-gallery" aria-label="Cards in selected deck" aria-describedby="chosen-gallery-help">
-        ${gallery || '<p class="chosen-no-results">No cards match your search.</p>'}
+      <div id="chosen-gallery" class="chosen-gallery" role="group" aria-label="Cards in selected deck" aria-describedby="chosen-gallery-help">
+        ${gallery.html}
       </div>
       <h3 id="chosen-selection-heading">Selected cards</h3>
       ${chosenCards.length ? "" : '<p class="muted">No cards selected yet.</p>'}
