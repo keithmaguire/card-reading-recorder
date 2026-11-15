@@ -14,6 +14,7 @@ import {
   parseRoute,
   sanitizeFilename,
 } from "/app-core.js";
+import { validateReadingSetup } from "/reading-validation.js";
 import { buildSharePreviewMarkup, createShareContent } from "/app-share.js";
 import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "/chosen-cards-ui.js";
 import {
@@ -491,6 +492,7 @@ function renderChosenSetup() {
 }
 
 function renderNew() {
+  const validation = validateReadingSetup(appState.draft, appState.decks);
   const hasQuestion = appState.draft.question.trim().length > 0;
   const hasDeck = Boolean(appState.draft.deckId);
   const hasCount = Boolean(appState.draft.cardCount);
@@ -502,7 +504,7 @@ function renderNew() {
 
   const countButtons = [1, 2, 3, 4, 5, 6, 7].map((n) => {
     const isSelected = n === appState.draft.cardCount;
-    return `<button class="count-btn${isSelected ? " selected" : ""}" data-count="${n}" type="button" aria-pressed="${isSelected}">${n}</button>`;
+    return `<button class="count-btn${isSelected ? " selected" : ""}" data-count="${n}" type="button" aria-describedby="setup-validation" aria-pressed="${isSelected}">${n}</button>`;
   }).join("");
 
   const showDeck = hasQuestion;
@@ -510,22 +512,23 @@ function renderNew() {
   const showDraw = hasQuestion && hasDeck && hasCount;
   const isChosen = appState.draft.selectionMode === "choose";
   const modeButtons = [["random", "Random draw"], ["choose", "Choose cards"]]
-    .map(([mode, label]) => `<button class="mode-btn${appState.draft.selectionMode === mode ? " selected" : ""}" data-selection-mode="${mode}" type="button" aria-pressed="${appState.draft.selectionMode === mode}">${label}</button>`)
+    .map(([mode, label]) => `<button class="mode-btn${appState.draft.selectionMode === mode ? " selected" : ""}" data-selection-mode="${mode}" type="button" aria-describedby="setup-validation" aria-pressed="${appState.draft.selectionMode === mode}">${label}</button>`)
     .join("");
 
   return renderPagePanel({
     backHref: "/",
     title: "New Reading",
     body: `
+      <div id="setup-validation" role="status" aria-live="polite">${validation.errors.map(escapeHtml).join(" ")}</div>
       <div class="home-step" id="home-step-question">
         <label class="home-question-label">
-          <textarea id="question" rows="2" placeholder="${escapeHtml(QUESTION_PLACEHOLDER)}">${escapeHtml(appState.draft.question)}</textarea>
+          <textarea id="question" aria-describedby="setup-validation" rows="2" placeholder="${escapeHtml(QUESTION_PLACEHOLDER)}">${escapeHtml(appState.draft.question)}</textarea>
         </label>
       </div>
 
       <div class="home-step${showDeck ? "" : " step-hidden"}" id="home-step-deck">
         <p class="home-step-eyebrow">Choose a deck</p>
-        <div class="deck-tiles" role="group" aria-label="Deck selection">${deckTiles}</div>
+        <div class="deck-tiles" role="group" aria-describedby="setup-validation" aria-label="Deck selection">${deckTiles}</div>
       </div>
 
       <div class="home-step${showCount ? "" : " step-hidden"}" id="home-step-count">
@@ -544,7 +547,7 @@ function renderNew() {
 
       <div class="home-step${showDraw ? "" : " step-hidden"}" id="home-step-draw">
         <div class="button-row">
-          <button id="start-draw" type="button"${isChosen ? ' disabled aria-describedby="chosen-availability"' : ""}>${isChosen ? "Start reading" : "Draw cards"}</button>
+          <button id="start-draw" type="button" aria-describedby="setup-validation${isChosen ? " chosen-availability" : ""}"${isChosen || !validation.valid ? " disabled" : ""}>${isChosen ? "Start reading" : "Draw cards"}</button>
         </div>
       </div>
     `,
@@ -569,11 +572,20 @@ function hideHomeStep(stepId) {
 function bindNew() {
   const questionInput = document.getElementById("question");
 
+  const updateValidation = () => {
+    const validation = validateReadingSetup(appState.draft, appState.decks);
+    document.getElementById("setup-validation").textContent = validation.errors.join(" ");
+    const button = document.getElementById("start-draw");
+    const isChosen = appState.draft.selectionMode === "choose";
+    button.disabled = isChosen || !validation.valid;
+    button.setAttribute("aria-describedby", `setup-validation${isChosen ? " chosen-availability" : ""}`);
+  };
+
   const startDraw = async () => {
-    appState.draft.question = (questionInput?.value || "").trim();
-    if (appState.draft.selectionMode !== "random" || !canStartDraw(appState.draft)) return;
+    updateValidation();
+    if (appState.draft.selectionMode !== "random" || !validateReadingSetup(appState.draft, appState.decks).valid) return;
     await cacheDeckAssets(appState.draft.deckId);
-    if (appState.draft.selectionMode !== "random") return;
+    if (appState.draft.selectionMode !== "random" || !validateReadingSetup(appState.draft, appState.decks).valid) return;
     appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
     appState.draft.revealed = {};
     closeSharedViewer(false);
@@ -593,15 +605,16 @@ function bindNew() {
     galleryNode.innerHTML = gallery.html;
     document.getElementById("chosen-gallery-count").textContent = gallery.count;
     galleryNode.querySelectorAll("button").forEach((button) => {
+      button.setAttribute("aria-describedby", "setup-validation chosen-availability");
       button.addEventListener("click", () => {
         const cardId = button.getAttribute("data-choose-card-id");
         const status = document.getElementById("chosen-availability");
         if (appState.draft.chosenCardIds.includes(cardId)) {
-          status.textContent = "This card is already selected. Remove it below before selecting it again.";
+          status.textContent = "This card is already selected. Remove it below before selecting it again. Starting a chosen reading is not available yet. Switch to Random draw to draw cards.";
           return;
         }
         if (appState.draft.chosenCardIds.length >= appState.draft.cardCount) {
-          status.textContent = `Selection is full (${appState.draft.cardCount} cards). Remove a selected card below or increase the card count.`;
+          status.textContent = `Selection is full (${appState.draft.cardCount} cards). Remove a selected card below or increase the card count. Starting a chosen reading is not available yet. Switch to Random draw to draw cards.`;
           return;
         }
         const next = addChosenCard(appState.draft, deck, cardId);
@@ -613,6 +626,7 @@ function bindNew() {
     });
   };
   const refreshChosenSelection = (deck) => {
+    updateValidation();
     refreshChosenGallery(deck);
     const selection = renderChosenSelection(deck, appState.draft);
     document.getElementById("chosen-gallery-help").textContent = selection.help;
@@ -620,6 +634,7 @@ function bindNew() {
     const summary = document.getElementById("chosen-selection");
     summary.innerHTML = selection.html;
     summary.querySelectorAll("button").forEach((button) => {
+      button.setAttribute("aria-describedby", "setup-validation chosen-availability");
       button.addEventListener("click", () => {
         const next = removeChosenCard(appState.draft, button.getAttribute("data-remove-chosen-card-id"));
         if (next === appState.draft) return;
@@ -665,11 +680,9 @@ function bindNew() {
     });
     const startButton = document.getElementById("start-draw");
     if (startButton) {
-      startButton.disabled = isChosen;
       startButton.textContent = isChosen ? "Start reading" : "Draw cards";
-      if (isChosen) startButton.setAttribute("aria-describedby", "chosen-availability");
-      else startButton.removeAttribute("aria-describedby");
     }
+    updateValidation();
     const chosenStep = document.getElementById("home-step-chosen");
     if (chosenStep && renderedChosenKey !== chosenSetupKey()) {
       chosenStep.innerHTML = renderChosenSetup();
@@ -686,17 +699,18 @@ function bindNew() {
   questionInput?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    appState.draft.question = (questionInput.value || "").trim();
+    appState.draft.question = questionInput.value || "";
     questionInput.blur();
     const deckStepHidden = document.getElementById("home-step-deck")?.classList.contains("step-hidden");
     if (deckStepHidden && appState.draft.question.length > 0) {
       updateSteps();
     } else {
-      startDraw();
+      return startDraw();
     }
   });
 
   document.querySelectorAll(".deck-tile").forEach((el) => {
+    el.setAttribute("aria-describedby", "setup-validation");
     el.addEventListener("click", () => {
       const deckId = el.getAttribute("data-deck-id");
       if (!deckId) return;
@@ -847,10 +861,13 @@ function bindBrowse() {
 }
 
 function drawCards(deckId, count) {
-  const deck = deckById(deckId);
-  const bag = [...deck.cards];
+  const deck = appState.decks.find((candidate) => candidate.id === deckId);
+  const bag = [...new Map((deck?.cards || [])
+    .filter((card) => typeof card?.id === "string" && card.id.length > 0)
+    .map((card) => [card.id, card])).values()];
+  if (!Number.isInteger(count) || count < 1 || count > 7 || count > bag.length) return [];
   const picked = [];
-  const drawCount = Math.min(count, bag.length);
+  const drawCount = count;
 
   while (picked.length < drawCount) {
     const idx = Math.floor(Math.random() * bag.length);

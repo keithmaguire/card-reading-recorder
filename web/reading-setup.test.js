@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import * as core from "./app-core.js";
+import { validateReadingSetup } from "./reading-validation.js";
 import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "./chosen-cards-ui.js";
 import {
   createReadingDraft,
@@ -88,13 +89,14 @@ function setup({ cache = async () => {} } = {}) {
     body: { classList: { toggle() {} } },
   };
   const context = createContext({
-    ...core, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, document,
+    ...core, validateReadingSetup, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, document,
     renderChosenCards, renderChosenGallery, renderChosenSelection,
     navigator: { onLine: true },
     window: { location: { pathname: "/new" }, scrollY: 0, scrollTo() {} },
     requestAnimationFrame(fn) { fn(); },
     renderDeckTile: (deck, { selected }) => `<button type="button" class="deck-tile${selected ? " selected" : ""}" data-deck-id="${deck.id}" aria-pressed="${selected}"></button>`,
     cache: async () => { calls.cache++; await cache(); },
+    realDrawCards: null,
     recordDraw: () => { calls.draw++; return [{ id: "card" }]; },
     recordNavigation: (route) => calls.routes.push(route),
   });
@@ -104,6 +106,7 @@ function setup({ cache = async () => {} } = {}) {
     syncHeaderNavigation = () => {};
     queueResponsiveStripSync = () => {};
     cacheDeckAssets = cache;
+    realDrawCards = drawCards;
     drawCards = recordDraw;
     navigate = recordNavigation;
     closeSharedViewer = () => {};
@@ -176,7 +179,7 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   assert.equal(h.mode("choose").getAttribute("type"), "button");
   assert.equal(h.get("start-draw").disabled, true);
   assert.equal(h.get("start-draw").textContent, "Start reading");
-  assert.equal(h.get("start-draw").getAttribute("aria-describedby"), "chosen-availability");
+  assert.equal(h.get("start-draw").getAttribute("aria-describedby"), "setup-validation chosen-availability");
   assert.match(h.get("chosen-availability").textContent, /Choose 5 cards.*not available yet/);
   h.run('appState.draft.chosenCardIds = ["two"]');
   await h.mode("choose").emit("click");
@@ -186,15 +189,18 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   assert.equal(h.mode("choose").getAttribute("aria-pressed"), "true");
   assert.equal(h.get("start-draw").disabled, true);
   assert.equal(visible(h, "chosen"), true);
-  assert.equal(h.get("start-draw").getAttribute("aria-describedby"), "chosen-availability");
+  assert.equal(h.get("start-draw").getAttribute("aria-describedby"), "setup-validation chosen-availability");
   assert.match(h.app.innerHTML, /Starting a chosen reading is not available yet/);
   await h.mode("random").emit("click");
   assert.equal(selection(h), before);
   assert.equal(h.run("appState.draft.chosenCardIds.length"), 0);
   assert.equal(h.run("appState.draft.gallerySearch"), "Keep search");
+  assert.equal(h.get("start-draw").disabled, true);
+  assert.match(h.get("setup-validation").textContent, /too few distinct cards/);
+  await h.document.querySelectorAll(".count-btn")[2].emit("click");
   assert.equal(h.get("start-draw").disabled, false);
   assert.equal(h.get("start-draw").textContent, "Draw cards");
-  assert.equal(h.get("start-draw").getAttribute("aria-describedby"), undefined);
+  assert.equal(h.get("start-draw").getAttribute("aria-describedby"), "setup-validation");
   assert.equal(h.mode("random").getAttribute("aria-pressed"), "true");
   assert.equal(visible(h, "chosen"), false);
   h.rerender();
@@ -614,6 +620,207 @@ test("necessary panel rebuilds rebind search and preserve or reset its draft sta
   assert.equal(h.get("chosen-search"), undefined);
   assert.equal(h.get("start-draw").disabled, true);
   assert.match(h.get("chosen-availability").textContent, /not available yet/);
+});
+
+function assertDescriptionsResolve(h) {
+  for (const node of h.app.descendants()) {
+    for (const id of (node.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) {
+      assert.ok(h.get(id), `Missing description ${id}`);
+    }
+  }
+}
+
+test("validation guidance remains accessible through corrections and preserving rerenders", async () => {
+  const h = setup();
+  const assertValidationAccessible = () => {
+    const validation = h.get("setup-validation");
+    assert.ok(validation);
+    assert.equal(validation.getAttribute("role"), "status");
+    assert.equal(validation.getAttribute("aria-live"), "polite");
+    assert.ok((h.get("start-draw").getAttribute("aria-describedby") || "").split(/\s+/).includes("setup-validation"));
+    assertDescriptionsResolve(h);
+  };
+  assert.equal(h.get("start-draw").disabled, true);
+  assert.match(h.get("setup-validation").textContent, /Enter a question.*Select an available deck/);
+  assert.equal(h.get("setup-validation").classList.contains("step-hidden"), false);
+  assertValidationAccessible();
+  await h.ready();
+  assert.equal(h.get("setup-validation").textContent, "");
+  assertValidationAccessible();
+  await h.input("  Preserve <question> & spacing  ");
+  await h.document.querySelectorAll(".count-btn")[4].emit("click");
+  assert.equal(h.get("start-draw").disabled, true);
+  assert.match(h.get("setup-validation").textContent, /Lower the card count or select another deck/);
+  assertValidationAccessible();
+  h.rerender();
+  assert.equal(h.get("question").value, "  Preserve <question> & spacing  ");
+  assert.equal(draft(h).cardCount, 5);
+  assertValidationAccessible();
+  await h.document.querySelectorAll(".count-btn")[2].emit("click");
+  await h.mode("choose").emit("click");
+  assert.match(h.get("setup-validation").textContent, /Choose exactly/);
+  assertValidationAccessible();
+  for (const id of ["one", "two", "three"]) await chosenButton(h, id).emit("click");
+  assert.equal(h.get("setup-validation").textContent, "");
+  assert.equal(h.run("validateReadingSetup(appState.draft, appState.decks).valid"), true);
+  h.rerender();
+  assert.deepEqual(draft(h).chosenCardIds, ["one", "two", "three"]);
+  assertValidationAccessible();
+  await h.get("chosen-selection").querySelectorAll("button")[0].emit("click");
+  assert.match(h.get("setup-validation").textContent, /Too few cards/);
+  assertValidationAccessible();
+  await h.mode("random").emit("click");
+  assert.equal(h.get("setup-validation").textContent, "");
+  assert.equal(h.get("start-draw").disabled, false);
+  assertValidationAccessible();
+});
+
+test("invalid current drafts reject synthetic button and Enter before caching", async () => {
+  for (const mutation of [
+    'question = "   "', 'deckId = "missing"', 'cardCount = 0',
+    'cardCount = 8', 'cardCount = 1.5', 'cardCount = 5', 'selectionMode = "invalid"',
+  ]) {
+    for (const action of ["click", "Enter"]) {
+      const h = setup();
+      await h.ready();
+      h.run(`appState.draft.${mutation}`);
+      h.rerender();
+      const before = draft(h);
+      assert.equal(h.get("start-draw").disabled, true, mutation);
+      if (action === "click") await h.get("start-draw").emit("click");
+      else await h.get("question").emit("keydown", { key: "Enter" });
+      assert.deepEqual(h.calls, { cache: 0, draw: 0, routes: [] });
+      assert.deepEqual(draft(h), before);
+      assertDescriptionsResolve(h);
+    }
+  }
+});
+
+test("Random revalidates the current draft after deferred cache progress rerenders", async () => {
+  for (const mutation of [
+    'question = "   "', 'deckId = "missing"', 'cardCount = 0',
+    'cardCount = 5', 'selectionMode = "choose"',
+    'cardCount = 3; appState.decks[0].cards = appState.decks[0].cards.slice(0, 1)',
+  ]) {
+    let release;
+    const h = setup({ cache: () => new Promise((resolve) => { release = resolve; }) });
+    await h.ready();
+    const pending = h.get("start-draw").emit("click");
+    assert.equal(h.calls.cache, 1);
+    h.rerender(); // Faithfully trigger the preserving route render used by cache progress.
+    assert.equal(h.get("question").value, "My question");
+    assert.equal(draft(h).deckId, "deck");
+    assert.equal(draft(h).cardCount, 3);
+    h.run(`appState.draft.${mutation}`);
+    h.rerender();
+    const before = draft(h);
+    release();
+    await pending;
+    assert.equal(h.calls.draw, 0, mutation);
+    assert.deepEqual(h.calls.routes, []);
+    assert.deepEqual(draft(h), before);
+    assertDescriptionsResolve(h);
+  }
+});
+
+test("Random uses the new question after cache rerender and samples distinct identities", async () => {
+  let release;
+  const h = setup({ cache: () => new Promise((resolve) => { release = resolve; }) });
+  await h.ready();
+  h.run(`
+    appState.decks[0].cards.push({ ...appState.decks[0].cards[0] });
+    appState.draft.chosenCardIds = ["one"];
+    drawCards = realDrawCards;
+  `);
+  const pending = h.get("start-draw").emit("click");
+  h.rerender();
+  await h.input("Updated during cache");
+  release();
+  await pending;
+  const after = draft(h);
+  assert.equal(after.question, "Updated during cache");
+  assert.equal(after.drawnCards.length, 3);
+  assert.equal(new Set(after.drawnCards.map((card) => card.id)).size, 3);
+  assert.deepEqual(h.calls.routes, ["/draw"]);
+});
+
+test("Random uses the current valid deck and count after deferred caching", async () => {
+  let release;
+  const h = setup({ cache: () => new Promise((resolve) => { release = resolve; }) });
+  await h.ready();
+  h.run("drawCards = realDrawCards");
+  const pending = h.get("start-draw").emit("click");
+  assert.equal(h.calls.cache, 1);
+  h.rerender();
+  await h.document.querySelectorAll(".deck-tile")[1].emit("click");
+  await h.document.querySelectorAll(".count-btn")[0].emit("click");
+  assert.equal(draft(h).deckId, "other-deck");
+  assert.equal(draft(h).cardCount, 1);
+  assert.equal(h.get("start-draw").disabled, false);
+  release();
+  await pending;
+  const after = draft(h);
+  assert.equal(after.drawnCards.length, 1);
+  assert.deepEqual(after.drawnCards.map((card) => card.id), ["foreign"]);
+  assert.deepEqual(h.calls.routes, ["/draw"]);
+});
+
+test("Random draws exact distinct selected-deck cards at count boundaries", async () => {
+  for (const count of [1, 7]) {
+    const h = setup();
+    h.run(`
+      appState.decks[0].cards = Array.from({ length: 9 }, (_, i) => ({ id: "boundary-" + i }));
+      drawCards = realDrawCards;
+    `);
+    await h.ready();
+    await h.document.querySelectorAll(".count-btn")[count - 1].emit("click");
+    assert.equal(h.get("start-draw").disabled, false);
+    const selectedIds = new Set(JSON.parse(h.run("JSON.stringify(appState.decks[0].cards.map((card) => card.id))")));
+    await h.get("start-draw").emit("click");
+    const ids = draft(h).drawnCards.map((card) => card.id);
+    assert.equal(ids.length, count);
+    assert.equal(new Set(ids).size, count);
+    for (const id of ids) assert.ok(selectedIds.has(id), `Unexpected card ${id}`);
+    assert.equal(h.calls.cache, 1);
+    assert.deepEqual(h.calls.routes, ["/draw"]);
+  }
+});
+
+test("Enter preserves exact question text through a pending cache rerender", async () => {
+  let release;
+  const h = setup({ cache: () => new Promise((resolve) => { release = resolve; }) });
+  await h.ready();
+  const question = "  <question> & \"quoted\" 'text'  ";
+  // Deliberately bypass input: Enter must copy the textarea's raw value itself.
+  h.get("question").value = question;
+  const pending = h.get("question").emit("keydown", { key: "Enter" });
+  assert.equal(h.calls.cache, 1);
+  assert.equal(draft(h).question, question);
+  assert.equal(h.get("question").value, question);
+  h.rerender();
+  assert.equal(draft(h).question, question);
+  assert.equal(h.get("question").value, question);
+  release();
+  await pending;
+  assert.equal(draft(h).question, question);
+  assert.deepEqual(h.calls.routes, ["/draw"]);
+});
+
+test("chosen eligibility never executes or mutates runtime for synthetic click and Enter", async () => {
+  for (const ids of [["one", "two", "three"], ["one"], ["one", "one", "two"], ["one", "two", "foreign"], ["one", "two", "three", "foreign"]]) {
+    const h = setup();
+    populateDraft(h);
+    h.run(`appState.draft.chosenCardIds = ${JSON.stringify(ids)}`);
+    h.rerender();
+    assert.equal(h.get("start-draw").disabled, true);
+    assert.match(h.get("chosen-availability").textContent, /not available yet.*Switch to Random/);
+    const before = draft(h);
+    await h.get("start-draw").emit("click");
+    await h.get("question").emit("keydown", { key: "Enter" });
+    assert.deepEqual(h.calls, { cache: 0, draw: 0, routes: [] });
+    assert.deepEqual(draft(h), before);
+    assertDescriptionsResolve(h);
+  }
 });
 
 test("conditional chosen step reuses the home transition with a reduced-motion override", async () => {
