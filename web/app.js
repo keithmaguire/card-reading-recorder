@@ -36,6 +36,8 @@ const DECK_CACHE_STORE = "card_reader_cached_decks";
 const QUESTION_PLACEHOLDER = "The question for this reading";
 
 let drawEntranceDone = false;
+// Shared across setup bindings replaced by cache/network progress renders.
+let pendingStart = null;
 let responsiveStripFrame = 0;
 
 const storage = {
@@ -234,6 +236,7 @@ function registerServiceWorker() {
 
 function renderCurrentRoute(preserveScroll = false) {
   const route = parseRoute(window.location.pathname);
+  if (route.name !== "new" || !preserveScroll) pendingStart = null;
   const redirect = guardRoute(route);
   if (redirect) {
     history.replaceState({}, "", redirect);
@@ -486,7 +489,7 @@ function bindHome() {
 function renderChosenSetup() {
   const deck = appState.decks.find((deck) => deck.id === appState.draft.deckId);
   return `
-    <p id="chosen-availability" role="status">Choose ${appState.draft.cardCount} cards in reading order; remove cards below to change your selection. Starting a chosen reading is not available yet. Switch to Random draw to draw cards.</p>
+    <p id="chosen-availability" role="status">Choose ${appState.draft.cardCount} cards in reading order; remove cards below to change your selection.</p>
     ${appState.draft.selectionMode === "choose" && deck ? renderChosenCards(deck, appState.draft) : ""}
   `;
 }
@@ -547,7 +550,7 @@ function renderNew() {
 
       <div class="home-step${showDraw ? "" : " step-hidden"}" id="home-step-draw">
         <div class="button-row">
-          <button id="start-draw" type="button" aria-describedby="setup-validation${isChosen ? " chosen-availability" : ""}"${isChosen || !validation.valid ? " disabled" : ""}>${isChosen ? "Start reading" : "Draw cards"}</button>
+          <button id="start-draw" type="button" aria-describedby="setup-validation${isChosen ? " chosen-availability" : ""}"${!validation.valid ? " disabled" : ""}>${isChosen ? "Start reading" : "Draw cards"}</button>
         </div>
       </div>
     `,
@@ -577,22 +580,48 @@ function bindNew() {
     document.getElementById("setup-validation").textContent = validation.errors.join(" ");
     const button = document.getElementById("start-draw");
     const isChosen = appState.draft.selectionMode === "choose";
-    button.disabled = isChosen || !validation.valid;
+    button.disabled = !validation.valid;
     button.setAttribute("aria-describedby", `setup-validation${isChosen ? " chosen-availability" : ""}`);
   };
 
   const startDraw = async () => {
     updateValidation();
-    if (appState.draft.selectionMode !== "random" || !validateReadingSetup(appState.draft, appState.decks).valid) return;
-    await cacheDeckAssets(appState.draft.deckId);
-    if (appState.draft.selectionMode !== "random" || !validateReadingSetup(appState.draft, appState.decks).valid) return;
-    appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
-    appState.draft.revealed = {};
-    closeSharedViewer(false);
-    appState.draft.interpretationText = buildInterpretationDraft(appState.draft.drawnCards, {});
-    appState.draft.interpretationDirty = false;
-    drawEntranceDone = false;
-    navigate(APP_ROUTES.DRAW);
+    if (pendingStart || parseRoute(window.location.pathname).name !== "new"
+      || !validateReadingSetup(appState.draft, appState.decks).valid) return;
+    const setupIdentity = () => JSON.stringify([
+      appState.draft.selectionMode, appState.draft.deckId, appState.draft.cardCount,
+      appState.draft.question, [...appState.draft.chosenCardIds],
+    ]);
+    const mode = appState.draft.selectionMode;
+    const identity = mode === "choose" ? setupIdentity() : null;
+    const request = {};
+    pendingStart = request;
+    try {
+      await cacheDeckAssets(appState.draft.deckId);
+      if (pendingStart !== request || parseRoute(window.location.pathname).name !== "new"
+        || appState.draft.selectionMode !== mode
+        || !validateReadingSetup(appState.draft, appState.decks).valid
+        || (mode === "choose" && setupIdentity() !== identity)) return;
+      if (mode === "choose") {
+        const deck = appState.decks.find((deck) => deck.id === appState.draft.deckId);
+        appState.draft.drawnCards = appState.draft.chosenCardIds.map((id, index) => {
+          const { name, filename, imagePath } = deck.cards.find((card) => card.id === id);
+          return { id, name, filename, imagePath, position: index + 1 };
+        });
+        appState.draft.revealed = Object.fromEntries(appState.draft.drawnCards.map((_, index) => [index, true]));
+      } else {
+        appState.draft.drawnCards = drawCards(appState.draft.deckId, appState.draft.cardCount);
+        appState.draft.revealed = {};
+      }
+      closeSharedViewer(false);
+      appState.draft.interpretationText = buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed);
+      appState.draft.interpretationDirty = false;
+      drawEntranceDone = false;
+      navigate(APP_ROUTES.DRAW);
+    } finally {
+      // A cancelled request must not unlock a newer start.
+      if (pendingStart === request) pendingStart = null;
+    }
   };
 
   const chosenSetupKey = () => JSON.stringify([
@@ -610,18 +639,18 @@ function bindNew() {
         const cardId = button.getAttribute("data-choose-card-id");
         const status = document.getElementById("chosen-availability");
         if (appState.draft.chosenCardIds.includes(cardId)) {
-          status.textContent = "This card is already selected. Remove it below before selecting it again. Starting a chosen reading is not available yet. Switch to Random draw to draw cards.";
+          status.textContent = "This card is already selected. Remove it below before selecting it again.";
           return;
         }
         if (appState.draft.chosenCardIds.length >= appState.draft.cardCount) {
-          status.textContent = `Selection is full (${appState.draft.cardCount} cards). Remove a selected card below or increase the card count. Starting a chosen reading is not available yet. Switch to Random draw to draw cards.`;
+          status.textContent = `Selection is full (${appState.draft.cardCount} cards). Remove a selected card below or increase the card count.`;
           return;
         }
         const next = addChosenCard(appState.draft, deck, cardId);
         if (next === appState.draft) return;
         appState.draft = next;
         refreshChosenSelection(deck);
-        status.textContent = "Card selected. Starting a chosen reading is not available yet.";
+        status.textContent = "Card selected.";
       });
     });
   };
@@ -640,7 +669,7 @@ function bindNew() {
         if (next === appState.draft) return;
         appState.draft = next;
         refreshChosenSelection(deck);
-        document.getElementById("chosen-availability").textContent = "Card removed. Choose cards in reading order. Starting a chosen reading is not available yet.";
+        document.getElementById("chosen-availability").textContent = "Card removed. Choose cards in reading order.";
       });
     });
   };

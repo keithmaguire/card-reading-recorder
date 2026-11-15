@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import * as core from "./app-core.js";
+import { renderCardGrid } from "./app-ui.js";
 import { validateReadingSetup } from "./reading-validation.js";
 import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "./chosen-cards-ui.js";
 import {
@@ -22,6 +23,7 @@ const source = readFileSync(new URL("./app.js", import.meta.url), "utf8")
 // listeners. No setup rendering or binding functions are replaced.
 function setup({ cache = async () => {} } = {}) {
   const calls = { cache: 0, draw: 0, routes: [] };
+  const listeners = new Map();
   // Parse nested setup markup, including real paragraphs and input attributes.
   // Subtree replacement detaches only that subtree; focus and values belong to nodes.
   const decode = (text) => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[entity]);
@@ -56,7 +58,7 @@ function setup({ cache = async () => {} } = {}) {
     blur() { if (document.activeElement === this) document.activeElement = null; }
     descendants() { return this.children.filter((child) => child instanceof Element).flatMap((child) => [child, ...child.descendants()]); }
     querySelectorAll(selector) {
-      return this.descendants().filter((el) => selector.startsWith(".") ? el.classList.contains(selector.slice(1)) : el.tag === selector);
+      return this.descendants().filter((el) => selector.startsWith(".") ? el.classList.contains(selector.slice(1)) : selector.startsWith("[") ? el.getAttribute(selector.slice(1, -1)) !== undefined : el.tag === selector);
     }
     querySelector(selector) { return this.querySelectorAll(selector)[0]; }
     get textContent() { return this.children.map((child) => typeof child === "string" ? child : child.textContent).join(""); }
@@ -71,7 +73,7 @@ function setup({ cache = async () => {} } = {}) {
         if (token.startsWith("</")) { stack.pop(); continue; }
         if (token.startsWith("<")) {
           const [, tag, raw] = token.match(/^<(\w+)\b([^>]*)>/);
-          const attrs = Object.fromEntries([...raw.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map((m) => [m[1], decode(m[2] || "")]));
+          const attrs = Object.fromEntries([...raw.matchAll(/([\w-]+)(?:="([^"]*)"|='([^']*)')?/g)].map((m) => [m[1], decode(m[2] ?? m[3] ?? "")]));
           const node = new Element(tag, attrs);
           stack.at(-1).children.push(node);
           if (!["input", "img", "br", "hr"].includes(tag)) stack.push(node);
@@ -90,15 +92,24 @@ function setup({ cache = async () => {} } = {}) {
   };
   const context = createContext({
     ...core, validateReadingSetup, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, document,
-    renderChosenCards, renderChosenGallery, renderChosenSelection,
+    renderChosenCards, renderChosenGallery, renderChosenSelection, renderCardGrid,
+    crypto: { randomUUID: () => "saved-reading" },
+    localStorage: { setItem() {} },
+    history: {
+      pushState(_, __, path) { context.window.location.pathname = path; calls.routes.push(path); },
+      replaceState(_, __, path) { context.window.location.pathname = path; },
+    },
     navigator: { onLine: true },
-    window: { location: { pathname: "/new" }, scrollY: 0, scrollTo() {} },
+    window: {
+      location: { pathname: "/new" }, scrollY: 0, scrollTo() {},
+      addEventListener(type, listener) { listeners.set(type, listener); },
+    },
+    findCachedDeckIds: async () => new Set(),
     requestAnimationFrame(fn) { fn(); },
     renderDeckTile: (deck, { selected }) => `<button type="button" class="deck-tile${selected ? " selected" : ""}" data-deck-id="${deck.id}" aria-pressed="${selected}"></button>`,
     cache: async () => { calls.cache++; await cache(); },
     realDrawCards: null,
     recordDraw: () => { calls.draw++; return [{ id: "card" }]; },
-    recordNavigation: (route) => calls.routes.push(route),
   });
   runInContext(source, context);
   runInContext(`
@@ -108,9 +119,7 @@ function setup({ cache = async () => {} } = {}) {
     cacheDeckAssets = cache;
     realDrawCards = drawCards;
     drawCards = recordDraw;
-    navigate = recordNavigation;
-    closeSharedViewer = () => {};
-    buildInterpretationDraft = () => "interpretation";
+    animateCardsEntrance = () => {};
     appState.decks = [
       { id: "deck", cards: [
         { id: "one", name: "The Sun", imagePath: "/moon.jpg" },
@@ -127,7 +136,12 @@ function setup({ cache = async () => {} } = {}) {
   const mode = (value) => document.querySelectorAll(".mode-btn").find((el) => el.getAttribute("data-selection-mode") === value);
   const input = async (value) => { get("question").value = value; await get("question").emit("input"); };
   const ready = async () => { await input("My question"); await document.querySelectorAll(".deck-tile")[0].emit("click"); };
-  return { run, rerender, get, mode, input, ready, calls, app, document };
+  const bindLifecycle = async () => {
+    run("globalThis.originalLoadDecks = loadDecks; loadDecks = async () => {};");
+    await run("bootstrap()");
+    run("loadDecks = originalLoadDecks");
+  };
+  return { run, rerender, get, mode, input, ready, calls, app, document, listeners, bindLifecycle };
 }
 
 function visible(h, id) {
@@ -180,7 +194,7 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   assert.equal(h.get("start-draw").disabled, true);
   assert.equal(h.get("start-draw").textContent, "Start reading");
   assert.equal(h.get("start-draw").getAttribute("aria-describedby"), "setup-validation chosen-availability");
-  assert.match(h.get("chosen-availability").textContent, /Choose 5 cards.*not available yet/);
+  assert.match(h.get("chosen-availability").textContent, /Choose 5 cards in reading order/);
   h.run('appState.draft.chosenCardIds = ["two"]');
   await h.mode("choose").emit("click");
   assert.equal(h.run("appState.draft.chosenCardIds.length"), 1);
@@ -190,7 +204,7 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   assert.equal(h.get("start-draw").disabled, true);
   assert.equal(visible(h, "chosen"), true);
   assert.equal(h.get("start-draw").getAttribute("aria-describedby"), "setup-validation chosen-availability");
-  assert.match(h.app.innerHTML, /Starting a chosen reading is not available yet/);
+  assert.match(h.app.innerHTML, /Choose 5 cards in reading order/);
   await h.mode("random").emit("click");
   assert.equal(selection(h), before);
   assert.equal(h.run("appState.draft.chosenCardIds.length"), 0);
@@ -210,7 +224,7 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   await h.mode("choose").emit("click");
   await h.document.querySelectorAll(".count-btn")[2].emit("click");
   assert.equal(visible(h, "chosen"), true);
-  assert.match(h.get("chosen-availability").textContent, /Choose 3 cards.*not available yet/);
+  assert.match(h.get("chosen-availability").textContent, /Choose 3 cards in reading order/);
   assert.equal(h.get("start-draw").disabled, true);
 });
 
@@ -274,7 +288,7 @@ test("count increases and decreases retain ordered choices/search and unrelated 
     assert.equal(h.run("appState.draft === previousDraft"), sameCount);
     assert.deepEqual(draft(h), { ...before, cardCount: count });
     assert.equal(h.document.querySelectorAll(".count-btn")[count - 1].getAttribute("aria-pressed"), "true");
-    assert.equal(h.get("start-draw").disabled, true);
+    assert.equal(h.get("start-draw").disabled, count !== 3);
   }
   h.rerender();
   assert.deepEqual(draft(h), { ...before, cardCount: 2 });
@@ -356,11 +370,10 @@ test("consecutive gallery inputs preserve controls, focus, exact value and full 
   }
   for (const button of gallery.querySelectorAll("button")) await button.emit("click");
   assert.deepEqual(draft(h).chosenCardIds, before.chosenCardIds);
-  assert.equal(h.get("start-draw").disabled, true); // complete seeded selection is still unavailable
+  assert.equal(h.get("start-draw").disabled, false); // exact valid selection can start
   assert.match(h.get("chosen-availability").textContent, /already selected.*Remove/);
   await h.get("start-draw").emit("click");
-  await h.get("question").emit("keydown", { key: "Enter" });
-  assert.deepEqual(h.calls, { cache: 0, draw: 0, routes: [] });
+  assert.deepEqual(h.calls, { cache: 1, draw: 0, routes: ["/draw"] });
 });
 
 test("an eligible gallery click replaces the draft and updates ordered selection and pressed positions", async () => {
@@ -396,10 +409,9 @@ test("an eligible gallery click replaces the draft and updates ordered selection
   assert.deepEqual(galleryState().map((card) => card.pressed), ["true", "true", "true"]);
   assert.match(galleryState()[1].label, /Selected position 3/);
   assert.match(h.get("chosen-gallery-help").textContent, /3 of 3 cards selected/);
-  assert.equal(h.get("start-draw").disabled, true);
+  assert.equal(h.get("start-draw").disabled, false);
   await h.get("start-draw").emit("click");
-  await h.get("question").emit("keydown", { key: "Enter" });
-  assert.deepEqual(h.calls, { cache: 0, draw: 0, routes: [] });
+  assert.deepEqual(h.calls, { cache: 1, draw: 0, routes: ["/draw"] });
 });
 
 function chosenButton(h, id, remove = false) {
@@ -619,7 +631,7 @@ test("necessary panel rebuilds rebind search and preserve or reset its draft sta
   h.rerender();
   assert.equal(h.get("chosen-search"), undefined);
   assert.equal(h.get("start-draw").disabled, true);
-  assert.match(h.get("chosen-availability").textContent, /not available yet/);
+  assert.match(h.get("chosen-availability").textContent, /Choose 5 cards in reading order/);
 });
 
 function assertDescriptionsResolve(h) {
@@ -744,6 +756,49 @@ test("Random uses the new question after cache rerender and samples distinct ide
   assert.deepEqual(h.calls.routes, ["/draw"]);
 });
 
+test("Random clears stale runtime state and retains the face-down reveal flow", async () => {
+  const h = setup();
+  await h.ready();
+  h.run(`
+    drawCards = realDrawCards;
+    appState.draft.revealed = { 0: true, 1: true, 2: true, 6: true };
+    appState.viewer = { kind: "draw", index: 2, readingId: "old" };
+    appState.draft.interpretationDirty = true;
+    appState.draft.interpretationText = "Stale interpretation";
+  `);
+  await h.get("start-draw").emit("click");
+  const after = draft(h);
+  assert.deepEqual(h.calls.routes, ["/draw"]);
+  assert.equal(after.drawnCards.length, 3);
+  assert.deepEqual(new Set(after.drawnCards.map(card => card.id)), new Set(["one", "two", "three"]));
+  assert.ok(after.drawnCards.every(card => card.name && card.imagePath));
+  assert.deepEqual(after.revealed, {});
+  assert.equal(h.run("appState.viewer.kind"), null);
+  assert.equal(h.get("card-viewer-backdrop"), undefined);
+  assert.equal(after.interpretationDirty, false);
+  const faceDownText = core.buildInterpretationDraft(after.drawnCards, {});
+  assert.equal(after.interpretationText, faceDownText);
+  assert.equal(h.get("interpretation").value, faceDownText);
+  assert.equal((faceDownText.match(/\[Face down\]/g) || []).length, 3);
+  const cards = h.document.querySelectorAll("[data-reveal]");
+  assert.equal(cards.length, 3);
+  assert.ok(cards.every(card => !card.classList.contains("revealed")));
+  assert.equal(h.get("reveal-all").textContent, "Reveal All");
+  assert.notEqual(h.get("reveal-all").hidden, true);
+
+  await cards[0].emit("click");
+  assert.deepEqual(draft(h).revealed, { 0: true });
+  assert.equal(cards[0].classList.contains("revealed"), true);
+  assert.ok(cards.slice(1).every(card => !card.classList.contains("revealed")));
+  assert.equal(h.run("appState.viewer.kind"), null);
+  const revealedText = core.buildInterpretationDraft(after.drawnCards, { 0: true });
+  assert.equal(draft(h).interpretationText, revealedText);
+  assert.equal(h.get("interpretation").value, revealedText);
+  assert.ok(revealedText.includes(after.drawnCards[0].name));
+  assert.equal((revealedText.match(/\[Face down\]/g) || []).length, 2);
+  assert.notEqual(h.get("reveal-all").hidden, true);
+});
+
 test("Random uses the current valid deck and count after deferred caching", async () => {
   let release;
   const h = setup({ cache: () => new Promise((resolve) => { release = resolve; }) });
@@ -806,14 +861,13 @@ test("Enter preserves exact question text through a pending cache rerender", asy
   assert.deepEqual(h.calls.routes, ["/draw"]);
 });
 
-test("chosen eligibility never executes or mutates runtime for synthetic click and Enter", async () => {
-  for (const ids of [["one", "two", "three"], ["one"], ["one", "one", "two"], ["one", "two", "foreign"], ["one", "two", "three", "foreign"]]) {
+test("invalid chosen eligibility never executes or mutates runtime for synthetic click and Enter", async () => {
+  for (const ids of [["one"], ["one", "one", "two"], ["one", "two", "foreign"], ["one", "two", "three", "foreign"]]) {
     const h = setup();
     populateDraft(h);
     h.run(`appState.draft.chosenCardIds = ${JSON.stringify(ids)}`);
     h.rerender();
     assert.equal(h.get("start-draw").disabled, true);
-    assert.match(h.get("chosen-availability").textContent, /not available yet.*Switch to Random/);
     const before = draft(h);
     await h.get("start-draw").emit("click");
     await h.get("question").emit("keydown", { key: "Enter" });
@@ -821,6 +875,189 @@ test("chosen eligibility never executes or mutates runtime for synthetic click a
     assert.deepEqual(draft(h), before);
     assertDescriptionsResolve(h);
   }
+});
+
+for (const count of [1, 7]) {
+  for (const action of ["click", "Enter"]) {
+    test(`chosen ${count}-card ${action} start uses current ordered snapshots, face-up DOM, zoom and neutral persistence`, async () => {
+      const h = setup();
+      h.run(`appState.decks[0].cards = Array.from({ length: 8 }, (_, i) => ({
+        id: "chosen-" + i, name: "Named card " + i, filename: i + ".jpg",
+        imagePath: "/deck/" + i + ".jpg", ignored: "not persisted",
+      }));`);
+      await h.ready();
+      await h.document.querySelectorAll(".count-btn")[count - 1].emit("click");
+      await h.mode("choose").emit("click");
+      const ids = Array.from({ length: count }, (_, i) => `chosen-${7 - i}`);
+      for (const id of ids) await chosenButton(h, id).emit("click");
+      h.run(`appState.viewer = { kind: "browse", index: 0, readingId: "old" };
+        appState.draft.interpretationDirty = true; appState.draft.interpretationText = "old";
+        appState.decks[0].cards[7].name = "Current loaded name"; drawEntranceDone = true;
+        globalThis.entrances = 0; animateCardsEntrance = () => { entrances++; };`);
+      const expected = JSON.parse(h.run(`JSON.stringify(appState.draft.chosenCardIds.map((id, index) => {
+        const { name, filename, imagePath } = appState.decks[0].cards.find(card => card.id === id);
+        return { id, name, filename, imagePath, position: index + 1 };
+      }))`));
+      assert.equal(h.get("start-draw").disabled, false);
+      if (action === "click") await h.get("start-draw").emit("click");
+      else await h.get("question").emit("keydown", { key: "Enter" });
+      assert.deepEqual(h.calls, { cache: 1, draw: 0, routes: ["/draw"] });
+      assert.deepEqual(draft(h).drawnCards, expected);
+      assert.deepEqual(draft(h).revealed, Object.fromEntries(ids.map((_, i) => [i, true])));
+      assert.equal(h.run("appState.viewer.kind"), null);
+      assert.equal(draft(h).interpretationDirty, false);
+      assert.equal(h.run("entrances"), 1);
+      assert.equal(h.get("interpretation").value, core.buildInterpretationDraft(expected, draft(h).revealed));
+      assert.doesNotMatch(h.get("interpretation").value, /Face down/);
+      assert.equal(h.get("reveal-all"), undefined);
+      const cards = h.document.querySelectorAll("[data-reveal]");
+      assert.equal(cards.length, count);
+      assert.ok(cards.every(card => card.classList.contains("revealed")));
+      await cards[0].emit("click");
+      assert.equal(h.run("appState.viewer.kind"), "draw");
+      assert.equal(h.get("card-viewer-backdrop").getAttribute("role"), "dialog");
+      assert.equal(h.document.querySelector(".card-zoom-image").getAttribute("alt"), expected[0].name);
+      await h.get("save-reading").emit("click");
+      assert.equal(h.run("appState.viewer.kind"), null);
+      const saved = JSON.parse(h.run("JSON.stringify(appState.readings[0])"));
+      assert.deepEqual(saved.cards, expected);
+      assert.deepEqual(Object.keys(saved).sort(), ["id", "createdAt", "question", "deckId", "deckLabel", "cardCount", "cards", "interpretation"].sort());
+      const options = { origin: "https://card-reader.test" };
+      const single = core.buildReadingPayload(saved, options);
+      const archive = core.buildArchivePayload([saved], [saved.id], options);
+      assert.deepEqual(JSON.parse(single.jsonContent).reading.cards, expected);
+      assert.deepEqual(JSON.parse(archive.jsonContent).readings[0].cards, expected);
+      for (const payload of [single, archive]) {
+        assert.doesNotMatch(payload.jsonContent + payload.textContent, /selectionMode|chosenCardIds|gallerySearch|Choose cards/);
+      }
+    });
+  }
+}
+
+for (const mode of ["random", "choose"]) {
+  test(`${mode} pending guard survives preserving rerenders and suppresses click and Enter duplicates`, async () => {
+    let release;
+    const h = setup({ cache: () => new Promise(resolve => { release = resolve; }) });
+    await h.ready();
+    if (mode === "choose") populateDraft(h);
+    const pending = h.get("start-draw").emit("click");
+    h.rerender();
+    await h.get("start-draw").emit("click");
+    await h.get("question").emit("keydown", { key: "Enter" });
+    assert.equal(h.calls.cache, 1);
+    release();
+    await pending;
+    assert.deepEqual(h.calls.routes, ["/draw"]);
+    assert.equal(h.calls.draw, mode === "random" ? 1 : 0);
+  });
+
+  test(`${mode} preparation failure releases the shared guard for retry`, async () => {
+    let fail = true;
+    const h = setup({ cache: async () => { if (fail) throw new Error("mock preparation failure"); } });
+    await h.ready();
+    if (mode === "choose") populateDraft(h);
+    await assert.rejects(h.get("start-draw").emit("click"), /mock preparation failure/);
+    assert.deepEqual(h.calls.routes, []);
+    fail = false;
+    await h.get("start-draw").emit("click");
+    assert.equal(h.calls.cache, 2);
+    assert.deepEqual(h.calls.routes, ["/draw"]);
+  });
+}
+
+test("chosen cache progress retains the ordered request and resolves refreshed current-deck metadata", async () => {
+  let release;
+  const h = setup({ cache: () => new Promise(resolve => { release = resolve; }) });
+  populateDraft(h);
+  const pending = h.get("start-draw").emit("click");
+  h.rerender();
+  h.run(`appState.decks[0].cards = appState.decks[0].cards.map(card => ({
+    ...card, name: "Updated " + card.name, filename: card.id + ".jpg", imagePath: "/updated/" + card.id,
+  })); appState.draft.gallerySearch = "a different filter";`);
+  h.rerender();
+  release();
+  await pending;
+  assert.equal(h.calls.cache, 1);
+  assert.equal(h.calls.draw, 0);
+  assert.deepEqual(h.calls.routes, ["/draw"]);
+  const cards = draft(h).drawnCards;
+  assert.deepEqual(cards.map(card => card.id), ["three", "one", "two"]);
+  assert.deepEqual(cards.map(card => card.name), ["Updated Star", "Updated The Sun", "Updated The Moon"]);
+  assert.ok(cards.every(card => card.imagePath === `/updated/${card.id}`));
+  assert.equal(h.get("interpretation").value, core.buildInterpretationDraft(cards, draft(h).revealed));
+});
+
+for (const mutation of [
+  'appState.draft.selectionMode = "random"',
+  'appState.decks.push({ ...appState.decks[0], id: "replacement" }); appState.draft.deckId = "replacement"',
+  'appState.draft.cardCount = 2; appState.draft.chosenCardIds.pop()',
+  'appState.draft.question += " "',
+  'appState.draft.chosenCardIds.reverse()',
+  'appState.decks[0].cards.pop()',
+  'navigate("/")',
+  'navigate("/"); navigate("/new")',
+  'window.location.pathname = "/"; renderCurrentRoute(false); window.location.pathname = "/new"; renderCurrentRoute(false)',
+]) {
+  test(`chosen pending request cancels on ${mutation}`, async () => {
+    let release;
+    const h = setup({ cache: () => new Promise(resolve => { release = resolve; }) });
+    populateDraft(h);
+    const pending = h.get("start-draw").emit("click");
+    h.rerender();
+    h.run(mutation);
+    const before = draft(h);
+    release();
+    await pending;
+    assert.deepEqual(draft(h), before);
+    assert.equal(h.calls.draw, 0);
+    assert.ok(!h.calls.routes.includes("/draw"));
+    assert.equal(h.run("pendingStart"), null);
+  });
+}
+
+for (const returnToSetup of [false, true]) {
+  test(`real popstate invalidates chosen start, return to setup: ${returnToSetup}`, async () => {
+    let release;
+    const h = setup({ cache: () => new Promise(resolve => { release = resolve; }) });
+    await h.bindLifecycle();
+    populateDraft(h);
+    const pending = h.get("start-draw").emit("click");
+    h.run('window.location.pathname = "/"');
+    h.listeners.get("popstate")();
+    if (returnToSetup) {
+      h.run('window.location.pathname = "/new"');
+      h.listeners.get("popstate")();
+      // Even restoring the identical valid setup must not revive the old request.
+      populateDraft(h);
+    }
+    const before = draft(h);
+    release();
+    await pending;
+    assert.deepEqual(draft(h), before);
+    assert.deepEqual(h.calls.routes, []);
+    assert.equal(h.calls.draw, 0);
+    assert.equal(h.run("pendingStart"), null);
+  });
+}
+
+test("cancelled older completion cannot release a newer pending start", async () => {
+  const releases = [];
+  const h = setup({ cache: () => new Promise(resolve => releases.push(resolve)) });
+  populateDraft(h);
+  const older = h.get("start-draw").emit("click");
+  h.run('navigate("/"); navigate("/new")');
+  populateDraft(h);
+  const newer = h.get("start-draw").emit("click");
+  releases[0]();
+  await older;
+  h.rerender();
+  await h.get("start-draw").emit("click");
+  await h.get("question").emit("keydown", { key: "Enter" });
+  assert.equal(h.calls.cache, 2);
+  assert.ok(!h.calls.routes.includes("/draw"));
+  releases[1]();
+  await newer;
+  assert.equal(h.calls.routes.filter(route => route === "/draw").length, 1);
 });
 
 test("conditional chosen step reuses the home transition with a reduced-motion override", async () => {
