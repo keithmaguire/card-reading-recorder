@@ -548,7 +548,7 @@ function renderNew() {
 
       <div class="home-step${showCount ? "" : " step-hidden"}" id="home-step-mode">
         <p class="home-step-eyebrow">How will you select cards?</p>
-        <div class="button-row" role="group" aria-label="Card selection mode">${modeButtons}</div>
+        <div class="setup-mode-group" role="group" aria-label="Card selection mode">${modeButtons}</div>
       </div>
 
       <div class="home-step${showCount && isChosen ? "" : " step-hidden"}" id="home-step-chosen">

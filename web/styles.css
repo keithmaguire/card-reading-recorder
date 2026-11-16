@@ -1384,7 +1384,49 @@ button.count-btn:hover {
   border-color: var(--action);
 }
 
-button.mode-btn.selected,
+/* Setup modes are one secondary segmented control, not start actions. */
+#home-step-mode .setup-mode-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+#home-step-mode .mode-btn {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.6rem 0.5rem;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  overflow-wrap: anywhere;
+  transform: none;
+  filter: none;
+}
+
+#home-step-mode .mode-btn.selected {
+  border-color: var(--muted);
+  background: var(--surface-strong);
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+#home-step-mode .mode-btn:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+#home-step-draw .button-row {
+  margin-top: 1.25rem;
+}
+
 button.count-btn.selected {
   border-color: var(--action);
   background: linear-gradient(180deg, #142618, #0e1f12);

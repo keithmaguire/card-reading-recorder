@@ -334,6 +334,63 @@ test("mode buttons update immediately, preserve setup/runtime fields, and only s
   assert.equal(h.get("start-draw").disabled, true);
 });
 
+test("every mode activation is mode-only and retains the native button nodes", async () => {
+  const h = setup();
+  await h.ready();
+  const random = h.mode("random");
+  const choose = h.mode("choose");
+  const start = h.get("start-draw");
+  const before = structuredClone(h.calls);
+  for (const mode of ["random", "choose", "choose", "random", "random"]) {
+    const button = mode === "random" ? random : choose;
+    button.focus();
+    await button.emit("click");
+    assert.deepEqual(h.calls, before, `${mode} must not cache, draw or route`);
+    assert.equal(h.mode("random"), random);
+    assert.equal(h.mode("choose"), choose);
+    assert.equal(h.get("start-draw"), start);
+    assert.equal(h.document.activeElement, button);
+    assert.equal(random.getAttribute("aria-pressed"), String(mode === "random"));
+    assert.equal(choose.getAttribute("aria-pressed"), String(mode === "choose"));
+  }
+});
+
+test("enabled Choose mode activations retain choices and nodes without starting a reading", async () => {
+  const h = setup();
+  await h.ready();
+  await h.mode("choose").emit("click");
+  const ids = ["three", "one", "two"];
+  for (const id of ids) {
+    const card = h.document.querySelectorAll("[data-choose-card-id]")
+      .find((el) => el.getAttribute("data-choose-card-id") === id);
+    await card.emit("click");
+  }
+  const random = h.mode("random");
+  const choose = h.mode("choose");
+  const start = h.get("start-draw");
+  assert.equal(start.textContent, "Start reading");
+  assert.equal(start.disabled, false);
+  assert.deepEqual(draft(h).chosenCardIds, ids);
+  const before = structuredClone(h.calls);
+  const setupBefore = selection(h);
+  for (const mode of ["choose", "random"]) {
+    const button = mode === "choose" ? choose : random;
+    button.focus();
+    await button.emit("click");
+    assert.deepEqual(h.calls, before, `${mode} must not cache, draw or route`);
+    assert.equal(h.mode("random"), random);
+    assert.equal(h.mode("choose"), choose);
+    assert.equal(h.get("start-draw"), start);
+    assert.equal(h.document.activeElement, button);
+    assert.equal(random.getAttribute("aria-pressed"), String(mode === "random"));
+    assert.equal(choose.getAttribute("aria-pressed"), String(mode === "choose"));
+    assert.deepEqual(draft(h).chosenCardIds, mode === "choose" ? ids : []);
+    assert.equal(selection(h), setupBefore);
+    assert.equal(start.disabled, false);
+    assert.equal(start.textContent, mode === "choose" ? "Start reading" : "Draw cards");
+  }
+});
+
 function populateDraft(h) {
   h.run(`
     Object.assign(appState.draft, {
