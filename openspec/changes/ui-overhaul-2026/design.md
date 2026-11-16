@@ -1,6 +1,6 @@
 ## Historical design context — reconciled 2026-11-15
 
-The implemented portions of this design are now represented by canonical specs. The revised proposal and remaining MODIFIED deltas define current outstanding work, tracked by Beads `card-reader-codex-y5l`; this whole change is not yet complete. New Reading refers to `/new`, not the separate Home dashboard. Original interaction/layout descriptions below are historical context, and newer user-approved canonical requirements take precedence.
+The implemented portions of this design are now represented by canonical specs. The revised proposal and remaining MODIFIED deltas define current outstanding work, tracked by Beads `card-reader-codex-y5l`; this whole change is not yet complete. New Reading refers to `/new`, not the separate Home dashboard. Original interaction/layout descriptions below are historical context, and newer user-approved canonical requirements take precedence. The user subsequently confirmed retaining first-card-face deck previews with cardback fallback and responsive count-button wrapping; contrary cardback-only or always-single-row descriptions below are superseded.
 
 ## Context
 

@@ -16,7 +16,7 @@ New Reading SHALL initially expose only the question input area and SHALL focus 
 - **THEN** deck selection and then count/start controls become available in order
 
 ### Requirement: Deck selector SHALL use visual tiles instead of a dropdown
-The setup deck selector SHALL display each deck's cardback and name as a selectable visual tile in a horizontally scrollable row, with distinct selected styling. In addition to native Tab/Enter/Space behavior, arrow keys SHALL move focus between deck tiles without starting a reading.
+The setup deck selector SHALL display each deck's name and a preview using its first card face when available, with the cardback as fallback. Tiles SHALL remain in a horizontally scrollable row with distinct selected styling. In addition to native Tab/Enter/Space behavior, arrow keys SHALL move focus between deck tiles without starting a reading.
 
 #### Scenario: Select a visual deck tile
 - **WHEN** the user activates a deck tile
@@ -29,14 +29,3 @@ The setup deck selector SHALL display each deck's cardback and name as a selecta
 #### Scenario: Activate a tile using a keyboard
 - **WHEN** a deck tile has keyboard focus and Enter or Space is pressed
 - **THEN** that tile is activated as a deck selection without starting a reading
-
-### Requirement: Card count SHALL use a row of tap-target buttons instead of a dropdown
-The count selector SHALL offer counts 1 through 7 as individual large tap-target buttons in a single horizontal row, with aria-pressed and visual selection state. The original single-row intent is retained here pending explicit resolution of the current narrow-screen wrapping behavior; it SHALL NOT be considered implemented merely because desktop controls fit.
-
-#### Scenario: Display the count row
-- **WHEN** the count step is visible
-- **THEN** seven buttons labelled 1 through 7 are available in a single horizontal row with sufficient tap-target size
-
-#### Scenario: Choose a card count
-- **WHEN** the user activates a supported count button
-- **THEN** its count is selected and its pressed/visual state distinguishes it from other counts

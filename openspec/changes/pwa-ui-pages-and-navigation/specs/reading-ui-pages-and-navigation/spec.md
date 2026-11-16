@@ -1,12 +1,5 @@
 ## MODIFIED Requirements
 
-### Requirement: Drawn cards SHALL use a large responsive horizontal row
-Draw Cards SHALL display cards at large touch-friendly size in one horizontally scrollable row, with the question as the primary draw title. Horizontal movement SHALL remain within that intended region rather than the whole page. This original scrolling intent remains pending explicit resolution of the currently implemented fitted/overlapping row; it SHALL NOT be treated as completed by fitted geometry alone.
-
-#### Scenario: View cards on a narrow screen
-- **WHEN** cards do not fit at their normal touch-friendly width
-- **THEN** the card row can scroll horizontally without changing card order or causing page-wide horizontal scrolling
-
 ### Requirement: Settings SHALL expose defaults, guidance and cache controls
 Settings SHALL expose default deck/count, per-deck cache status, clear-cache and archive-sharing controls. Installation/offline guidance for iOS, Android and desktop SHALL appear at the top of Settings before the main settings controls and deck library, as originally requested. Instructions for adding valid deck folders SHALL remain available within Settings, without requiring a separate help route.
 

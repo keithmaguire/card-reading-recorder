@@ -1,7 +1,7 @@
 # home-screen-ritual-flow Specification
 
 ## Purpose
-Define the implemented progressive New Reading setup, visual deck selection, accessible count controls and reduced-motion step presentation. New Reading is separate from dashboard Home; unfinished focus, arrow navigation and layout/artwork decisions remain active.
+Define the implemented progressive New Reading setup, visual deck selection, accessible count controls and reduced-motion step presentation. New Reading is separate from dashboard Home; unfinished initial focus and arrow-key navigation remain active.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ The setup deck selector SHALL display each deck's name and a preview using its f
 - **THEN** that tile is activated as a deck selection without starting a reading
 
 ### Requirement: Card count SHALL use a row of tap-target buttons instead of a dropdown
-The setup count control SHALL offer counts 1 through 7 as large buttons, with aria-pressed and visual selection state. Buttons SHALL wrap when their row does not fit, rather than claiming the older single-row requirement is implemented at every width.
+The setup count control SHALL offer counts 1 through 7 as large buttons, with aria-pressed and visual selection state. Buttons SHALL wrap when their row does not fit so narrow layouts retain usable tap targets.
 
 #### Scenario: Choose a card count
 - **WHEN** the user activates a supported count button

@@ -1,4 +1,4 @@
-> Historical checklist retained as evidence, not an active work tracker. Canonical specs and the reconciled proposal supersede obsolete page counts, interpretation gating and offline restrictions below. Beads `card-reader-codex-e4v` tracks remaining actual-platform acceptance and `card-reader-codex-zsp` tracks top-of-Settings help placement; `card-reader-codex-4c7` tracks the Draw-row layout decision. Unrun checks have not been marked complete; new work is tracked exclusively in Beads.
+> Historical checklist retained as evidence, not an active work tracker. Canonical specs and the reconciled proposal supersede obsolete page counts, interpretation gating and offline restrictions below. Beads `card-reader-codex-e4v` tracks remaining actual-platform acceptance and `card-reader-codex-zsp` tracks top-of-Settings help placement. The user confirmed retaining the fitted/overlapping Draw row; any contrary scrolling description below is superseded. Unrun checks have not been marked complete; new work is tracked exclusively in Beads.
 
 ## 1. Information Architecture and Flows
 

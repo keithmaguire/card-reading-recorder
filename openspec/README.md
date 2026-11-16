@@ -11,13 +11,16 @@ The user confirmed these choices during reconciliation:
 - Offline message/email preparation remains available; actual delivery depends on the receiving app and connectivity.
 - Installation attempts to cache every discovered deck; incomplete downloads are not complete offline decks.
 - Text and JSON remain separate export choices, and saved detail remains question-first.
+- Deck tiles retain first-card-face previews, with cardbacks as fallback.
+- Count buttons retain responsive wrapping on narrow screens.
+- Draw cards retain fitted widths and controlled overlap rather than a horizontally scrolling Draw container.
 
 ## Active changes
 
 | Change | Why it remains active | Beads source of truth |
 | --- | --- | --- |
-| `pwa-ui-pages-and-navigation` | Draw-row layout decision, top-of-Settings help placement and actual iOS/Android/desktop native-share acceptance remain. | `card-reader-codex-4c7`, `card-reader-codex-zsp`, `card-reader-codex-e4v` |
-| `ui-overhaul-2026` | Initial focus, deck arrow keys, unavailable-thumbnail fallback, reduced-motion crossfade, excerpt-budget verification and deck-preview/count-layout decisions remain. | `card-reader-codex-y5l` |
+| `pwa-ui-pages-and-navigation` | Top-of-Settings help placement and actual iOS/Android/desktop native-share acceptance remain. | `card-reader-codex-zsp`, `card-reader-codex-e4v` |
+| `ui-overhaul-2026` | Initial focus, deck arrow keys, unavailable-thumbnail fallback, reduced-motion crossfade and excerpt-budget verification remain. | `card-reader-codex-y5l` |
 | `specified-card-readings` | Much core code has landed, but mode/CTA refinement and browser/offline/keyboard acceptance are not complete. | `card-reader-codex-4gq` |
 | `centralized-design-system` | The native-web design consolidation is specified and planned, not implemented. | `card-reader-codex-t2o` |
 
