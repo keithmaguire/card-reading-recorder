@@ -1,25 +1,27 @@
 ## Why
 
-The app is fully functional but feels transactional — forms, plain lists, basic image swaps. The visual theme (Art Nouveau, warm palette, Fraunces serif) signals something meaningful, but the interaction patterns undermine that intent. Users performing a personal ritual deserve an experience that matches the ceremony of the act.
+Most presentation work from this historical proposal is implemented and is now represented by canonical setup, cinematic reveal and journal capabilities. Reconciliation found remaining requirements that must not be silently dropped or described as complete.
 
 ## What Changes
 
-- Replace the Home/New Reading form grid with a sequential, step-by-step ritual flow that guides the user through question → deck → card count as distinct focused moments.
-- Add cinematic card reveal: 3D CSS flip animation on reveal, staggered fan-in entrance when the Draw page loads, and an enhanced zoom view with card name typography.
-- Redesign the History list into a personal journal/grimoire view: each reading rendered as a rich card with mini card thumbnails, question headline, interpretation excerpt, and metadata badge footer.
+- Add deliberate fresh-setup question autofocus without stealing focus on preserving refreshes.
+- Add arrow-key navigation between setup deck tiles while retaining native activation.
+- Add history face-image load failure/cardback fallback handling.
+- Add the explicitly requested reduced-motion reveal crossfade, preserving already-face-up chosen entry.
+- Verify and satisfy the approximately 120-character journal excerpt intent rather than assuming CSS line clamping proves it.
+- Resolve first-card-face previews versus the older cardback-only setup-tile requirement with the user before changing the visual policy.
+- Resolve current narrow-screen count-button wrapping versus the older single-row intent without silently shrinking touch targets.
 
 ## Capabilities
 
 ### New Capabilities
-- `home-screen-ritual-flow`: Sequential three-step input flow on Home replacing the form grid.
-- `card-reveal-cinematic`: 3D flip animation on card reveal, staggered entrance animation, enhanced zoom view with card name.
-- `history-journal-view`: Rich journal-card layout for History entries with thumbnails, headline, and excerpt.
+- None. The implemented portions have been promoted into canonical capabilities.
 
 ### Modified Capabilities
-- `reading-ui-pages-and-navigation`: Updated to reflect new Home step flow and History card layout.
+- `home-screen-ritual-flow`: Initial focus and deck arrow-key navigation.
+- `card-reveal-cinematic`: Reduced-motion crossfade enhancement.
+- `history-journal-view`: Unavailable-image fallback and excerpt-budget verification.
 
 ## Impact
 
-- Affects `web/styles.css`, `web/app.js`, and `web/index.html`.
-- No changes to backend, data model, routing, or share logic.
-- Progressive enhancement only — all existing functionality is preserved; this change adds presentation layers.
+Remaining work is tracked in Beads epic `card-reader-codex-y5l` and its seven leaves, including the unresolved preview-artwork and count-layout choices. This change remains active; it is not archived as fully implemented. Original full deltas remain in Git history and the retained design document is historical context. New Reading means `/new`, not the separate Home dashboard. Newer chosen-reading work remains a separate active change and does not remove these obligations.

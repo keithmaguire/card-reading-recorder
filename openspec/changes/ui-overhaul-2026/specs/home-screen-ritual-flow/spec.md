@@ -1,57 +1,42 @@
-## ADDED Requirements
+## MODIFIED Requirements
 
-### Requirement: Home SHALL present question input as the sole focused element on load
-The Home/New Reading page SHALL show only the question input area on initial load, with no deck or card-count controls visible until the user has entered a question.
+### Requirement: New Reading SHALL present question input as the sole initial setup control
+New Reading SHALL initially expose only the question input area and SHALL focus its textarea on deliberate fresh entry. Deck/count/start controls SHALL stay hidden until their preceding inputs are supplied. Cache/network refreshes and subsequent interaction SHALL not steal focus or reset an in-progress question. This setup is distinct from the Home dashboard.
 
-#### Scenario: Home loads with only question visible
-- **WHEN** the user opens the Home/New Reading page
-- **THEN** only the question textarea is visible and focused; the deck selector and card-count controls are not visible
+#### Scenario: Enter a fresh setup
+- **WHEN** the user deliberately enters a fresh New Reading setup
+- **THEN** the empty question textarea is focused and later setup controls are hidden
 
-#### Scenario: Deck selector appears after question is entered
-- **WHEN** the user types any non-whitespace characters into the question textarea
-- **THEN** the deck selector step animates into view below the question
+#### Scenario: Preserve interaction focus
+- **WHEN** cache/network updates refresh an in-progress setup
+- **THEN** current question, valid setup state and user control focus are preserved
 
-#### Scenario: Card count selector appears after deck is chosen
-- **WHEN** the user selects a deck
-- **THEN** the card count selector step animates into view below the deck selector
-
-#### Scenario: Draw button appears after all three steps are complete
-- **WHEN** the user has a non-empty question, a selected deck, and a selected card count
-- **THEN** the Draw cards button animates into view
+#### Scenario: Supply a question and deck
+- **WHEN** the user enters a non-whitespace question and selects a deck
+- **THEN** deck selection and then count/start controls become available in order
 
 ### Requirement: Deck selector SHALL use visual tiles instead of a dropdown
-The deck selector step SHALL display each available deck as a visual tile showing the deck's cardback image and name, arranged in a horizontally scrollable row.
+The setup deck selector SHALL display each deck's cardback and name as a selectable visual tile in a horizontally scrollable row, with distinct selected styling. In addition to native Tab/Enter/Space behavior, arrow keys SHALL move focus between deck tiles without starting a reading.
 
-#### Scenario: Deck tile shows cardback thumbnail
-- **WHEN** the deck selector step is visible
-- **THEN** each deck is represented by a tile containing the deck's cardback image and the deck display name
+#### Scenario: Select a visual deck tile
+- **WHEN** the user activates a deck tile
+- **THEN** that deck is selected and its selected styling is updated
 
-#### Scenario: Selected deck tile is visually distinguished
-- **WHEN** the user selects a deck tile
-- **THEN** the selected tile has a distinct selected state (border or highlight) differentiating it from unselected tiles
+#### Scenario: Navigate tiles with arrow keys
+- **WHEN** a setup deck tile has keyboard focus and an arrow navigation key is pressed
+- **THEN** focus moves predictably among deck tiles without starting or navigating away from setup
 
-#### Scenario: Deck tile keyboard navigation
-- **WHEN** the deck selector row has keyboard focus
-- **THEN** the user can navigate between tiles using arrow keys and select with Enter or Space
+#### Scenario: Activate a tile using a keyboard
+- **WHEN** a deck tile has keyboard focus and Enter or Space is pressed
+- **THEN** that tile is activated as a deck selection without starting a reading
 
 ### Requirement: Card count SHALL use a row of tap-target buttons instead of a dropdown
-The card count selector step SHALL display counts 1 through 7 as individual large tap-target buttons in a horizontal row.
+The count selector SHALL offer counts 1 through 7 as individual large tap-target buttons in a single horizontal row, with aria-pressed and visual selection state. The original single-row intent is retained here pending explicit resolution of the current narrow-screen wrapping behavior; it SHALL NOT be considered implemented merely because desktop controls fit.
 
-#### Scenario: Card count button row displayed
-- **WHEN** the card count step is visible
-- **THEN** seven buttons labelled 1 through 7 are shown in a single row with sufficient tap-target size
+#### Scenario: Display the count row
+- **WHEN** the count step is visible
+- **THEN** seven buttons labelled 1 through 7 are available in a single horizontal row with sufficient tap-target size
 
-#### Scenario: Selected card count is visually distinguished
-- **WHEN** the user selects a card count button
-- **THEN** the selected button has a distinct selected state using aria-pressed and visual treatment
-
-### Requirement: Step transitions SHALL animate with reduced-motion fallback
-Each step that appears SHALL animate into view; if the user prefers reduced motion the step SHALL appear instantly without animation.
-
-#### Scenario: Step animates in by default
-- **WHEN** a step becomes visible and no reduced-motion preference is set
-- **THEN** the step transitions in with a fade and slide animation
-
-#### Scenario: Step appears instantly with reduced-motion preference
-- **WHEN** a step becomes visible and the user has prefers-reduced-motion: reduce set
-- **THEN** the step appears immediately without animation
+#### Scenario: Choose a card count
+- **WHEN** the user activates a supported count button
+- **THEN** its count is selected and its pressed/visual state distinguishes it from other counts

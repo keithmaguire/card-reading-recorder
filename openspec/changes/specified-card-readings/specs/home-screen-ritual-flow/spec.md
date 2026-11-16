@@ -1,11 +1,15 @@
 ## MODIFIED Requirements
 
-### Requirement: Home SHALL present question input as the sole focused element on load
-The Home/New Reading page SHALL initially show only the question input area. After a non-whitespace question is supplied, the flow SHALL progressively expose deck selection, card count and mutually exclusive Random draw / Choose cards controls. Choose cards mode SHALL additionally expose the selected-deck gallery and ordered selection before the reading can start. Random draw SHALL remain the initial mode.
+### Requirement: New Reading SHALL present question input as the sole initial setup control
+The New Reading page at `/new`, distinct from the Home dashboard, SHALL initially show only the question input area. After a non-whitespace question is supplied, the flow SHALL progressively expose deck selection, card count and mutually exclusive Random draw / Choose cards controls. Choose cards mode SHALL additionally expose the selected-deck gallery and ordered selection before the reading can start. Random draw SHALL remain the initial mode.
 
-#### Scenario: Home loads with only question visible
-- **WHEN** the user opens a fresh Home/New Reading setup
+#### Scenario: Enter a fresh setup
+- **WHEN** the user opens a fresh New Reading setup
 - **THEN** only the question textarea is visible and focused; deck, count, mode and chosen-card controls are not visible
+
+#### Scenario: Supply a question and deck
+- **WHEN** the user supplies a non-whitespace question and selects a deck
+- **THEN** deck selection followed by count/mode/start controls becomes available in order
 
 #### Scenario: Deck selector appears after question is entered
 - **WHEN** the user types any non-whitespace characters into the question textarea

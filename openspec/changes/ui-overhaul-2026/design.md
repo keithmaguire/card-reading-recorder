@@ -1,3 +1,7 @@
+## Historical design context — reconciled 2026-11-15
+
+The implemented portions of this design are now represented by canonical specs. The revised proposal and remaining MODIFIED deltas define current outstanding work, tracked by Beads `card-reader-codex-y5l`; this whole change is not yet complete. New Reading refers to `/new`, not the separate Home dashboard. Original interaction/layout descriptions below are historical context, and newer user-approved canonical requirements take precedence.
+
 ## Context
 
 The app has a cohesive Art Nouveau visual identity (warm beige palette, Fraunces + Manrope typography, botanical SVG textures) but its interaction model is utilitarian: a form on Home, a grid on Draw, a plain list on History. This design closes the gap between visual aspiration and interaction quality without touching data model, routing, or backend.

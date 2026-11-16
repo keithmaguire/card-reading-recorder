@@ -24,7 +24,7 @@ None. This extends the existing reading flow.
 
 ## Impact
 
-- Frontend draft state, reading setup UI, gallery, ordering controls and Draw entry state will change in a later implementation.
+- Core draft state, reading setup, gallery, ordering and chosen Draw entry implementation has landed, but mode/CTA refinement and online/offline/keyboard browser acceptance remain unfinished.
 - No backend changes, new route requirement, saved-reading schema migration, export schema changes or history badges.
 - Existing random readings remain the default and retain their reveal flow.
-- This is a specification-only change. Durable task tracking is in Beads (`card-reader-codex-n32`), not a markdown implementation checklist.
+- The original specification work was tracked by `card-reader-codex-n32`; current implementation/acceptance is tracked by Beads epic `card-reader-codex-4gq`. This remains an active change, not an assertion that all acceptance passed. No duplicate Markdown implementation checklist is maintained.

@@ -1,3 +1,7 @@
+## Historical design context — reconciled 2026-11-15
+
+This document preserves the original design discussion; it is not the current normative baseline. Canonical `openspec/specs/` and the revised proposal/delta take precedence. The user confirmed the current Home dashboard and separate setup/browse, immediately visible interpretation, offline share preparation, install-time attempts to cache all decks, separate Text/JSON choices and question-first saved detail. Conflicting text below is superseded. Remaining actual-platform share acceptance is tracked in Beads `card-reader-codex-e4v`; top-of-Settings help placement is tracked in `card-reader-codex-zsp` and the Draw-row layout decision in `card-reader-codex-4c7`. No physical-platform pass or completed placement is inferred here.
+
 ## Context
 
 The MVP is a local-only oracle/deck reading web app that must be installable as a PWA on phone and desktop-class browsers. Data is stored on-device only, random draw is client-side, offline operation supports viewing plus save-to-file sharing, and message/email sharing requires online mode.

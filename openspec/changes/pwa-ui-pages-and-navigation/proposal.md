@@ -1,25 +1,23 @@
 ## Why
 
-The project needs a concrete UI blueprint for the MVP so implementation decisions stay aligned with the product goal: a local-only oracle/deck journaling PWA that is installable on phones. Defining pages and navigation now reduces rework before build starts.
+The implemented portions of this historical PWA change have been reconciled into the canonical specs through `reconcile-implemented-baseline`. Actual mobile-platform share acceptance from the original validation plan remains unverified; automated capability tests are not a substitute for real iOS Safari and Android Chrome observations. The original top-of-Settings help requirement is not yet implemented, and the original horizontally scrollable Draw-row intent conflicts with current fitted/overlapping cards.
 
 ## What Changes
 
-- Define the full MVP screen set and primary navigation flow from creating a reading to viewing history and sharing data.
-- Define wireframe-level requirements for each page: required UI elements, actions, and state transitions.
-- Define install/offline UX expectations, including first-use deck caching behavior and offline share-channel constraints.
-- Define share entry points and expected user-facing behavior for saving files and sending content via message or email for both a single reading and the full archive.
+- Retain outstanding cross-platform share/fallback acceptance, top-of-Settings help placement and the unresolved Draw-row layout intent in this active delta.
+- Track the fitted-versus-scrollable Draw-row decision in Beads `card-reader-codex-4c7`; do not silently restyle it.
+- Track help placement in Beads `card-reader-codex-zsp`; current availability later in Settings does not satisfy top placement.
+- Track actual device validation in Beads `card-reader-codex-e4v` rather than marking historical checklist entries complete without evidence.
+- Keep this change active until acceptance is completed; do not archive it merely because its implemented requirements are now canonical.
 
 ## Capabilities
 
 ### New Capabilities
-- `reading-ui-pages-and-navigation`: Screen inventory, screen-level structure, and required navigation transitions for the reading journey.
-- `pwa-install-and-offline-view`: PWA install/help UX and offline behavior rules (offline file sharing allowed, message/email sharing online-only, deck asset caching on first use).
+- None. Implemented UI and offline capabilities are now canonical.
 
 ### Modified Capabilities
-- None.
+- `reading-ui-pages-and-navigation`: Resolve Draw-row layout, put install/offline guidance at the top of Settings and verify native-share/file-download fallbacks on the originally required physical/browser platforms.
 
 ## Impact
 
-- Affects frontend information architecture and route/state design.
-- Establishes acceptance criteria for PWA installability and offline behavior.
-- Defines UX contract that implementation (Go host plus web frontend) must satisfy.
+No runtime changes are made by baseline reconciliation. The user confirmed current dashboard navigation, immediate interpretation, offline preparation, installation-time download attempts for all decks, separate Text/JSON actions and question-first detail. Those canonical decisions supersede conflicting historical design/checklist text. Original full deltas remain in Git history; retained `design.md` and `tasks.md` are historical context, not a current implementation plan.

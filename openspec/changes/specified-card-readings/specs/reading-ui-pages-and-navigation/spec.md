@@ -1,9 +1,9 @@
 ## MODIFIED Requirements
 
-### Requirement: Home/New Reading SHALL collect reading inputs before draw
-The Home/New Reading page SHALL collect a non-whitespace question, one deck, a card count from 1 through 7, and a mutually exclusive Random draw or Choose cards mode. Random draw SHALL be the default. The selected deck SHALL contain at least the requested number of distinct cards. The page SHALL provide a Start Draw action for Random draw and a Start reading action for Choose cards. Mixed chosen/random readings SHALL NOT be supported.
+### Requirement: New Reading SHALL collect reading inputs before draw
+The New Reading page at `/new`, distinct from the Home dashboard, SHALL collect a non-whitespace question, one deck, a card count from 1 through 7, and a mutually exclusive Random draw or Choose cards mode. Random draw SHALL be the default. The selected deck SHALL contain at least the requested number of distinct cards. The page SHALL provide a Start Draw action for Random draw and a Start reading action for Choose cards. Mixed chosen/random readings SHALL NOT be supported.
 
-#### Scenario: Question uses placeholder hint text
+#### Scenario: Fresh reading setup
 - **WHEN** a fresh Home/New Reading setup is shown
 - **THEN** the question input is empty and shows placeholder hint text "The question for this reading"
 
@@ -11,11 +11,11 @@ The Home/New Reading page SHALL collect a non-whitespace question, one deck, a c
 - **WHEN** the user deliberately navigates to a fresh Home/New Reading setup from another page
 - **THEN** the question input is reset to an empty value with the placeholder hint text
 
-#### Scenario: State-preserving updates retain question input
+#### Scenario: Preserve an in-progress setup
 - **WHEN** an in-progress setup rerenders for cache progress or network status
 - **THEN** the question and valid setup selections are retained
 
-#### Scenario: Start a random reading with required inputs
+#### Scenario: Start a random reading
 - **WHEN** the user supplies a question, deck and valid card count in Random draw mode and activates Start Draw
 - **THEN** the system draws that number of distinct cards from that deck and navigates to Draw Cards with the existing face-down reveal flow
 
@@ -23,7 +23,7 @@ The Home/New Reading page SHALL collect a non-whitespace question, one deck, a c
 - **WHEN** the user supplies a question, deck and valid card count in Choose cards mode, chooses exactly that many distinct cards, and activates Start reading
 - **THEN** the system navigates to Draw Cards with precisely those cards in their selected order and all cards face-up, without drawing or substituting any random cards
 
-#### Scenario: Missing inputs or insufficient deck size
+#### Scenario: Reject invalid setup
 - **WHEN** the question is blank, no valid deck is selected, the count is outside 1–7, or the deck has fewer distinct cards than requested
 - **THEN** starting is unavailable and the user receives guidance about the invalid or missing input
 
@@ -32,11 +32,15 @@ The Home/New Reading page SHALL collect a non-whitespace question, one deck, a c
 - **THEN** starting is unavailable and the system does not randomly fill, replace or truncate the selection
 
 ### Requirement: Draw Cards page SHALL support reveal flow
-The Draw Cards page SHALL display the selected number of cards in position order. Random readings SHALL support the existing user-initiated reveal flow. Chosen-card readings SHALL start with every card face-up and SHALL NOT require a reveal action.
+The Draw Cards page SHALL display the selected number of cards in position order. Random readings SHALL support the existing user-initiated reveal flow, updating only the unedited automatic interpretation draft rather than overwriting user edits. Chosen-card readings SHALL start with every card face-up and SHALL NOT require a reveal action.
 
-#### Scenario: Reveal random cards
-- **WHEN** the user reveals cards in a random reading on Draw Cards
-- **THEN** the system displays the drawn cards and enables the existing interpretation entry stage on the same page
+#### Scenario: Reveal a random card
+- **WHEN** the user activates a face-down card in a random reading on Draw Cards
+- **THEN** its face becomes visible and the unedited interpretation draft is updated without gating access to interpretation
+
+#### Scenario: Reveal the remaining cards
+- **WHEN** the user activates Reveal All in a random reading
+- **THEN** the remaining cards become face-up and Reveal All is no longer offered as an outstanding action
 
 #### Scenario: Chosen cards are already revealed
 - **WHEN** a chosen-card reading opens on Draw Cards
@@ -47,21 +51,33 @@ The Draw Cards page SHALL display the selected number of cards in position order
 - **THEN** the system opens the existing face-up card zoom viewer rather than initiating a reveal
 
 ### Requirement: Draw Cards page SHALL include interpretation entry stage
-The Draw Cards page SHALL provide a multiline interpretation input below the cards and a Save Reading action. Random readings SHALL retain the existing Start your interpretation behavior. Chosen-card readings SHALL make interpretation entry available immediately without a reveal or additional interpretation-start action.
+The Draw Cards page SHALL immediately provide a multiline interpretation input below the cards and a Save Reading action for both random and chosen readings. Neither mode SHALL require revealing cards or activating an additional interpretation-start action.
 
-#### Scenario: Start interpretation stage for a random reading
-- **WHEN** the user presses Start your interpretation on a random reading's Draw Cards page
-- **THEN** the interpretation text input appears below the cards
+#### Scenario: Interpretation is immediately available
+- **WHEN** a random reading opens on Draw Cards before cards are revealed
+- **THEN** the interpretation input and Save Reading action are already available below the cards
 
 #### Scenario: Chosen reading is ready for interpretation
 - **WHEN** a chosen-card reading opens on Draw Cards
 - **THEN** the interpretation input and Save Reading action are available below the face-up cards, using the same interpretation conventions as random readings
 
-#### Scenario: Save either kind of reading
+#### Scenario: Save a reading
 - **WHEN** the user enters interpretation text and activates Save Reading
 - **THEN** the system persists the reading locally with its final card order and navigates to Reading Detail (Saved)
 
 ## ADDED Requirements
+
+### Requirement: Reading mode choices SHALL be distinct from the primary start action
+Random draw and Choose cards SHALL form one mutually exclusive setup selector that changes mode without starting a reading. Draw cards or Start reading SHALL be a visually distinct primary action in a physically separate, spaced action region. Selected, keyboard-focus and disabled states SHALL remain clear at wide and narrow viewport sizes.
+
+#### Scenario: Select a mode without starting
+- **WHEN** the user activates Random draw or Choose cards by keyboard or pointer
+- **THEN** only setup mode changes and no reading or random draw starts
+
+#### Scenario: Start a valid reading explicitly
+- **WHEN** setup is valid and the user activates the separate primary action
+- **THEN** the selected mode's start behavior executes
+- **AND** invalid setup keeps that primary action disabled
 
 ### Requirement: Choose cards SHALL provide a searchable selected-deck gallery
 Choose cards mode SHALL provide a visual gallery containing only cards from the currently selected deck. Each card SHALL show its face image and display name, with a clear selected state and its selected position when applicable. Search SHALL match card display names case-insensitively. The selected-card list SHALL remain visible independently of gallery filtering.

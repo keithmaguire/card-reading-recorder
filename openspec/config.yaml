@@ -1,0 +1,11 @@
+schema: spec-driven
+
+context: |
+  This project is a static HTML/CSS/JavaScript PWA served by Go.
+  Keep native web technologies; no SCSS, Jinja, framework or bundler is required.
+  openspec/specs is the reconciled implemented baseline. Active changes retain
+  unfinished requirements and acceptance; code existence is not proof of acceptance.
+  Use Beads (bd) for durable task tracking, dependencies and user decisions.
+  Do not create new Markdown task checklists or infer Beads progress from tasks.md.
+  Preserve historical artifacts; archive only genuinely completed changes after review.
+  Ask the user before resolving ambiguous or contradictory product requirements.

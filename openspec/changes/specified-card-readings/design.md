@@ -1,3 +1,7 @@
+## Baseline reconciliation — 2026-11-15
+
+This remains an active change: core implementation has landed, but browser/offline/keyboard acceptance and the separate mode/primary-action refinement are unfinished. Canonical specs now describe the verified committed baseline. The user confirmed that New Reading is `/new` (Home remains a dashboard) and interpretation is immediately available for random as well as chosen readings. References below to Home/New Reading mean the setup, not the dashboard. The matching deltas use canonical requirement names. Remaining initial-focus implementation is tracked in `card-reader-codex-y5l.1`; do not infer its completion from the scenario text.
+
 ## Context
 
 The existing app creates readings by randomly drawing cards from a selected deck. The clarified requirement adds an all-chosen alternative, not a mixture of chosen and random cards. Users confirmed a searchable gallery, selection-order positions with reordering, 1–7 unique cards from one deck, immediate face-up display, and no mode metadata in saved readings or exports.

@@ -185,6 +185,10 @@ npm test
 go test ./...
 ```
 
+## Specifications
+
+See [the OpenSpec lifecycle guide](openspec/README.md) for canonical implemented requirements, active changes and their Beads tracking. Proposed or partially implemented features are not automatically part of the canonical baseline.
+
 ## Notes
 
 - App data is stored in browser local storage on each device.

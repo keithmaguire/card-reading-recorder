@@ -3,7 +3,7 @@
 ### Requirement: Card reveal SHALL use a 3D flip animation
 When a card in a random reading transitions from face-down to face-up, the card slot SHALL play a 3D flip animation revealing the card front, subject to the existing reduced-motion fallback. Manually chosen cards SHALL start face-up and SHALL NOT play a face-down-to-face-up reveal animation on entry. Existing entrance animation and face-up zoom inspection SHALL remain available for both modes.
 
-#### Scenario: Random card flips on reveal
+#### Scenario: Reveal with ordinary motion
 - **WHEN** the user reveals a random card by tapping/clicking or via Reveal All
 - **THEN** the card slot plays a flip animation transitioning from cardback to card front face
 
@@ -11,7 +11,7 @@ When a card in a random reading transitions from face-down to face-up, the card 
 - **WHEN** a random card is revealed
 - **THEN** the animation is implemented using CSS transform-style: preserve-3d with front and back faces
 
-#### Scenario: Card flip respects reduced-motion preference
+#### Scenario: Reveal with reduced motion
 - **WHEN** a random card is revealed and the user has prefers-reduced-motion: reduce set
 - **THEN** the card transitions from back to front face without a 3D rotation, using a crossfade instead
 
