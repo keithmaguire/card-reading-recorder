@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "journey:chosen": "node scripts/chosen-reading-journey.mjs"
   }
 }

@@ -185,6 +185,21 @@ npm test
 go test ./...
 ```
 
+Optional online real-Chrome chosen-reading journey (Node.js 22+, Go, and
+`/usr/bin/google-chrome` required):
+
+```bash
+npm run journey:chosen
+```
+
+This checks selection/search/reordering, the first chosen render state, image
+decoding, saving and History/Detail order, setup resets, and random reveal/zoom.
+It builds a temporary server and copies runtime assets into a private `/tmp`
+fixture with two generated eight-card decks. Chrome runs headless with a private
+profile and sandbox disabled, against localhost only; existing decks, browser
+profiles and saved readings are not used. Owned processes and temporary files
+are cleaned up on success or failure. Ordinary `npm test` needs no browser.
+
 ## Specifications
 
 See [the OpenSpec lifecycle guide](openspec/README.md) for canonical implemented requirements, active changes and their Beads tracking. Proposed or partially implemented features are not automatically part of the canonical baseline.
