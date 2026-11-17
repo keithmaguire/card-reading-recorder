@@ -223,6 +223,12 @@ export async function stopOwnedProcess(child, { graceMs = 2000, killMs = 2000 } 
   throw new Error(`Owned process ${child.pid} did not exit after SIGTERM and SIGKILL`);
 }
 
+/** Share one bounded termination attempt, including its failure, with early stop and cleanup. */
+export function createOwnedServerStop(child, options) {
+  let stopping;
+  return () => stopping ??= Promise.resolve().then(() => stopOwnedProcess(child, options));
+}
+
 /** Bounded retries only for removal of this fixture's private temporary directory. */
 export async function removeFixtureDirectory(directory, { remove = rm, retries = 5, delayMs = 100, wait = sleep } = {}) {
   const transient = new Set(['EBUSY', 'ENOTEMPTY', 'EPERM', 'EMFILE', 'ENFILE']);
@@ -254,7 +260,7 @@ export function withFixtureCleanup(run, owned, {
   }, [
     ['browser connection', () => owned.browser?.close()],
     ['Chrome process', () => stopProcess(owned.chrome)],
-    ['fixture server', () => stopProcess(owned.server)],
+    ['fixture server', () => owned.stopServer ? owned.stopServer() : stopProcess(owned.server)],
     ['private fixture directory', () => removeDirectory(owned.directory)],
   ]);
 }
@@ -286,6 +292,7 @@ export async function withBrowserFixture(journey) {
     const port = await freePort();
     const origin = `http://127.0.0.1:${port}`;
     owned.server = launch(join(directory, 'server'), [], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}` } });
+    owned.stopServer = createOwnedServerStop(owned.server);
     await waitFor(async () => {
       try { return (await fetch(`${origin}/api/decks`, { signal: AbortSignal.timeout(500) })).ok; } catch { return false; }
     }, 'fixture server');
@@ -303,6 +310,6 @@ export async function withBrowserFixture(journey) {
     owned.browser = await Browser.connect(targets.find((target) => target.type === 'page').webSocketDebuggerUrl);
     await owned.browser.send('Page.navigate', { url: origin });
     await owned.browser.wait('Boolean(document.querySelector("#tile-new"))', 'application bootstrap');
-    await journey(owned.browser, { origin, decks: fixtureDecks });
+    await journey(owned.browser, { origin, decks: fixtureDecks, stopServer: owned.stopServer });
   }, owned);
 }

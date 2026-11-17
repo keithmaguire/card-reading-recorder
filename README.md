@@ -200,6 +200,25 @@ profile and sandbox disabled, against localhost only; existing decks, browser
 profiles and saved readings are not used. Owned processes and temporary files
 are cleaned up on success or failure. Ordinary `npm test` needs no browser.
 
+Separate cached-offline chosen-reading journey (same prerequisites and private
+fixture; does not replace the online journey):
+
+```bash
+npm run journey:chosen:offline
+```
+
+This waits for real service-worker control and cached shell, discovery, manifests,
+cardbacks and all fronts in both eight-card decks. It confirms owned-server exit
+and independently verifies TCP connection refusal before switching CDP offline.
+After clearing the HTTP cache (without bypassing the service worker), normal reloads
+check actual app-module responses and parsing. Offline DOM interactions
+then cover search, selection, removal/re-addition, reordering, first-inserted and
+first-frame face-up cards, immediate interpretation/save, decoded exact fronts,
+and save/History/Detail plus a persistent-detail reload. No state injection,
+manual cache population or response substitution is used. Preparation failures
+are failures, not a reason to weaken the offline checks; owned-resource cleanup
+still runs after the early server stop.
+
 ## Specifications
 
 See [the OpenSpec lifecycle guide](openspec/README.md) for canonical implemented requirements, active changes and their Beads tracking. Proposed or partially implemented features are not automatically part of the canonical baseline.

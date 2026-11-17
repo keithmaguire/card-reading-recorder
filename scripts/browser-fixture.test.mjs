@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import {
-  Browser, fixtureDecks, removeFixtureDirectory, stopOwnedProcess, waitForBuild, withFixtureCleanup,
+  Browser, createOwnedServerStop, fixtureDecks, removeFixtureDirectory, stopOwnedProcess, waitForBuild, withFixtureCleanup,
 } from './browser-fixture.mjs';
 
 function child(onKill = () => {}) {
@@ -127,6 +127,68 @@ function lifecycle(failures = new Set()) {
     },
   };
 }
+
+for (const fails of [false, true]) {
+  test(`cleanup initiates server shutdown and preserves journey ${fails ? 'primary error' : 'result'}`, async () => {
+    const state = lifecycle();
+    const server = child((process, signal) => queueMicrotask(() => exit(process, signal)));
+    state.owned.server = server;
+    state.owned.stopServer = createOwnedServerStop(server, shortWait);
+    const primary = Object.freeze(new Error('journey failed before early server stop'));
+    const result = { completed: true };
+    const cleanup = withFixtureCleanup(() => {
+      assert.deepEqual(server.signals, []);
+      if (fails) throw primary;
+      return result;
+    }, state.owned, state.options);
+    if (fails) await assert.rejects(cleanup, (error) => error === primary);
+    else assert.equal(await cleanup, result);
+    assert.equal(server.signalCode, 'SIGTERM');
+    assert.deepEqual(server.signals, ['SIGTERM']);
+    assert.equal(server.listenerCount('exit'), 0);
+    assert.deepEqual(state.calls, [...(fails ? ['logs'] : []), 'browser', 'chrome', 'directory']);
+  });
+}
+
+test('early server stop shares concurrent/repeated calls and subsequent cleanup', async () => {
+  const state = lifecycle();
+  const server = child((process, signal) => queueMicrotask(() => exit(process, signal)));
+  state.owned.server = server;
+  const stop = state.owned.stopServer = createOwnedServerStop(server, shortWait);
+  const first = stop();
+  assert.equal(stop(), first);
+  await Promise.all([first, stop()]);
+  assert.equal(stop(), first);
+  assert.equal(await withFixtureCleanup(() => 42, state.owned, state.options), 42);
+  assert.deepEqual(server.signals, ['SIGTERM']);
+  assert.deepEqual(state.calls, ['browser', 'chrome', 'directory']);
+});
+
+test('unconfirmed early stop remains observable and cleanup preserves primary diagnostics', async () => {
+  const state = lifecycle(new Set(['logs', 'browser', 'chrome', 'directory']));
+  const server = child();
+  state.owned.server = server;
+  const stop = state.owned.stopServer = createOwnedServerStop(server, shortWait);
+  let primary;
+  const first = stop();
+  assert.equal(stop(), first);
+  await assert.rejects(withFixtureCleanup(async () => {
+    try { await first; } catch (error) { primary = error; throw error; }
+  }, state.owned, state.options), (error) => {
+    assert.match(primary.message, /12345 did not exit/);
+    assert.equal(error.cause, primary);
+    assert.equal(error.errors[0], primary);
+    assert.deepEqual(error.errors.slice(1).map(({ message }) => message), [
+      'Cleanup failed: browser connection', 'Cleanup failed: Chrome process',
+      'Cleanup failed: fixture server', 'Cleanup failed: private fixture directory',
+    ]);
+    assert.equal(error.errors[3].cause, primary);
+    return true;
+  });
+  await assert.rejects(stop(), (error) => error === primary);
+  assert.deepEqual(server.signals, ['SIGTERM', 'SIGKILL']);
+  assert.deepEqual(state.calls, ['logs', 'browser', 'chrome', 'directory']);
+});
 
 test('actual fixture cleanup wiring attempts every owned resource and labels all failures', async () => {
   const state = lifecycle(new Set(['browser', 'chrome', 'server', 'directory']));

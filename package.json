@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "journey:chosen": "node scripts/chosen-reading-journey.mjs"
+    "journey:chosen": "node scripts/chosen-reading-journey.mjs",
+    "journey:chosen:offline": "node scripts/chosen-reading-offline.mjs"
   }
 }
