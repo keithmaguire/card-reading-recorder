@@ -82,6 +82,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "card-reader-app-shell-v12",
     "card-reader-app-shell-v13",
     "card-reader-app-shell-v14",
+    "card-reader-app-shell-v15",
     "card-reader-deck-assets-v1",
     "card-reader-deck-assets-v2",
     "app-shell-v1",
@@ -91,7 +92,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "deck-assets-v2",
   ];
   const preserved = [
-    "card-reader-app-shell-v15",
+    "card-reader-app-shell-v16",
     "card-reader-deck-assets-v3",
     "another-app-cache",
     "app-shell-v4",
@@ -111,7 +112,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
 
 test("activation claims clients when there are no obsolete caches", async () => {
   const harness = createServiceWorkerHarness({
-    cacheNames: ["card-reader-app-shell-v15", "card-reader-deck-assets-v3", "unrelated"],
+    cacheNames: ["card-reader-app-shell-v16", "card-reader-deck-assets-v3", "unrelated"],
   });
 
   await harness.dispatch("activate");
@@ -119,6 +120,61 @@ test("activation claims clients when there are no obsolete caches", async () => 
   assert.deepEqual(harness.deletedCaches, []);
   assert.equal(harness.remainingCaches.size, 3);
   assert.deepEqual(harness.operations, ["claim"]);
+});
+
+// Request's constructor cannot set mode: "navigate"; model the browser event.
+function navigationRequest() {
+  return { url: "https://card-reader.test/", method: "GET", mode: "navigate" };
+}
+
+test("offline navigation selects the cached root, not the redirected index response", async () => {
+  const root = new Response("root shell");
+  const index = new Response("redirected index shell");
+  // Model CacheStorage metadata; only a real browser can prove redirect acceptance.
+  Object.defineProperties(index, {
+    redirected: { value: true },
+    url: { value: "https://card-reader.test/" },
+  });
+  const entries = new Map([["/", root], ["/index.html", index]]);
+  const matches = [];
+  const request = navigationRequest();
+  const harness = createServiceWorkerHarness({
+    fetch: async (actual) => {
+      assert.equal(actual, request);
+      throw new TypeError("Failed to fetch");
+    },
+    caches: { async match(key) { matches.push(key); return entries.get(key); } },
+  });
+
+  const response = await harness.dispatch("fetch", { request });
+
+  assert.equal(index.redirected, true);
+  assert.equal(response, root);
+  assert.equal(response.redirected, false);
+  assert.deepEqual(matches, ["/"]);
+  assert.equal(await response.text(), "root shell");
+});
+
+test("navigation uses a successful network response before the cached shell", async () => {
+  const network = new Response("online shell");
+  const request = navigationRequest();
+  const harness = createServiceWorkerHarness({
+    fetch: async (actual) => { assert.equal(actual, request); return network; },
+    caches: { async match() { assert.fail("successful navigation must not read the cache"); } },
+  });
+
+  assert.equal(await harness.dispatch("fetch", { request }), network);
+});
+
+test("offline navigation with a cold cache does not fabricate a valid shell", async () => {
+  const matches = [];
+  const harness = createServiceWorkerHarness({
+    fetch: async () => { throw new TypeError("Failed to fetch"); },
+    caches: { async match(key) { matches.push(key); return undefined; } },
+  });
+
+  assert.equal(await harness.dispatch("fetch", { request: navigationRequest() }), undefined);
+  assert.deepEqual(matches, ["/"]);
 });
 
 function cacheKey(key) {
@@ -544,7 +600,7 @@ test("unreadable reachable sources fail explicitly rather than disappearing from
 
 test("install precaches imported setup modules for offline fetch and preserves them on activation", async () => {
   const harness = discoveryHarness({ fetch: async () => { throw new Error("offline"); } });
-  await harness.storage.open("card-reader-app-shell-v14");
+  await harness.storage.open("card-reader-app-shell-v15");
   await harness.storage.open("card-reader-deck-assets-v3");
   await harness.storage.open("unrelated");
   await harness.dispatch("install");
@@ -553,6 +609,8 @@ test("install precaches imported setup modules for offline fetch and preserves t
     (url) => readFileSync(new URL(`.${url.pathname}`, import.meta.url), "utf8"),
   );
   assertPrecached(modules, harness.shellFiles);
+  assert.ok(harness.shellFiles.includes("/"));
+  assert.equal(harness.shellFiles.includes("/index.html"), false);
   const missingModule = "/reading-validation.js";
   assert.ok(modules.has(missingModule), "negative control must be reachable");
   assert.throws(
@@ -560,9 +618,9 @@ test("install precaches imported setup modules for offline fetch and preserves t
     /Missing precache: \/reading-validation\.js/,
   );
   await harness.dispatch("activate");
-  assert.equal(harness.stores.has("card-reader-app-shell-v14"), false);
+  assert.equal(harness.stores.has("card-reader-app-shell-v15"), false);
   assert.deepEqual(harness.operations, ["claim"]);
-  for (const name of ["card-reader-app-shell-v15", "card-reader-deck-assets-v3", "unrelated"]) assert.equal(harness.stores.has(name), true);
+  for (const name of ["card-reader-app-shell-v16", "card-reader-deck-assets-v3", "unrelated"]) assert.equal(harness.stores.has(name), true);
   for (const module of modules) {
     const response = await harness.request(module);
     assert.equal(response.status, 200);
