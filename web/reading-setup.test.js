@@ -1114,8 +1114,8 @@ test("Random uses the new question after cache rerender and samples distinct ide
   assert.deepEqual(h.calls.routes, ["/draw"]);
 });
 
-test("Random clears stale runtime state and retains the face-down reveal flow", async () => {
-  const h = setup();
+async function assertRandomRevealFlow(reducedMotion) {
+  const h = setup({ reducedMotion });
   await h.ready();
   h.run(`
     drawCards = realDrawCards;
@@ -1143,9 +1143,13 @@ test("Random clears stale runtime state and retains the face-down reveal flow", 
   assert.ok(cards.every(card => !card.classList.contains("revealed")));
   const entranceDelays = cards.map(card => Number.parseFloat(card.style.animationDelay));
   cards.forEach((card, index) => {
-    assert.equal(card.classList.contains("entering"), true);
-    assert.ok(Number.isFinite(entranceDelays[index]) && entranceDelays[index] >= 0);
-    if (index > 0) assert.ok(entranceDelays[index] > entranceDelays[index - 1]);
+    assert.equal(card.classList.contains("entering"), !reducedMotion);
+    if (reducedMotion) {
+      assert.equal(card.style.animationDelay, undefined);
+    } else {
+      assert.ok(Number.isFinite(entranceDelays[index]) && entranceDelays[index] >= 0);
+      if (index > 0) assert.ok(entranceDelays[index] > entranceDelays[index - 1]);
+    }
   });
   assert.equal(h.get("reveal-all").textContent, "Reveal All");
   assert.notEqual(h.get("reveal-all").hidden, true);
@@ -1177,7 +1181,13 @@ test("Random clears stale runtime state and retains the face-down reveal flow", 
   assert.equal(h.get("reveal-all").hidden, true);
   assert.equal(h.get("interpretation").value, core.buildInterpretationDraft(after.drawnCards, allRevealed));
   assert.equal(draft(h).interpretationText, h.get("interpretation").value);
-});
+}
+
+for (const reducedMotion of [false, true]) {
+  test(`Random clears stale state and retains individual/Reveal All flow (reduced motion: ${reducedMotion})`, async () => {
+    await assertRandomRevealFlow(reducedMotion);
+  });
+}
 
 test("Random uses the current valid deck and count after deferred caching", async () => {
   let release;
@@ -1254,6 +1264,43 @@ test("invalid chosen eligibility never executes or mutates runtime for synthetic
     assert.deepEqual(h.calls, { cache: 0, draw: 0, routes: [] });
     assert.deepEqual(draft(h), before);
     assertDescriptionsResolve(h);
+  }
+});
+
+test("reduced Random CSS crossfades only revealed draw faces and conceals fronts without a transition", () => {
+  // Source contracts only: Node's DOM harness cannot prove rendered interpolation.
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  assert.match(css, /--reveal-fade-duration: 180ms;/);
+  assert.match(css, /\.card-inner\s*\{[^}]*transition: transform var\(--flip-duration\) ease;/);
+  assert.match(css, /\.card-slot\.revealed \.card-inner\s*\{\s*transform: rotateY\(180deg\);/);
+  const start = css.indexOf("@media (prefers-reduced-motion: reduce)", css.indexOf("/* ── Card 3D flip"));
+  const end = css.indexOf("/* Chosen readings", start);
+  const reduced = css.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, "");
+  const scope = ".draw-cards:not(.draw-cards--chosen)";
+  const rules = [...reduced.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map(([, selector, declarations]) => [selector.trim(), declarations.trim()]);
+  const rule = (selector) => {
+    const found = rules.find(([selectors]) => selectors.split(",").map(value => value.trim()).includes(selector));
+    assert.ok(found, `Missing reduced-motion rule: ${selector}`);
+    // These blocks contain only simple declarations; ignore formatting and order.
+    return Object.fromEntries(found[1].split(";").filter(value => value.trim()).map(value => {
+      const colon = value.indexOf(":");
+      assert.ok(colon > 0, `Invalid declaration: ${value}`);
+      return [value.slice(0, colon).trim(), value.slice(colon + 1).trim().replace(/\s+/g, " ")];
+    }));
+  };
+  assert.deepEqual(rule(`${scope} .card-slot .card-inner`), { transform: "none", "transform-style": "flat", transition: "none" });
+  assert.deepEqual(rule(`${scope} .card-face`), rule(`${scope} .card-slot .card-inner`));
+  for (const [face, concealed, revealed] of [["front", 0, 1], ["back", 1, 0]]) {
+    assert.deepEqual(rule(`${scope} .card-face-${face}`), { opacity: String(concealed) });
+    assert.deepEqual(rule(`${scope} .card-slot.revealed .card-face-${face}`), { opacity: String(revealed) });
+  }
+  assert.deepEqual(rule(`${scope} .card-slot.revealed .card-face`), { transition: "opacity var(--reveal-fade-duration) ease" });
+  // Every opacity/flattening rule excludes chosen and is scoped away from browse/saved grids.
+  for (const [selector, declarations] of rules) {
+    if (/opacity:|transform: none/.test(declarations)) {
+      assert.ok(selector.split(",").every(value => value.trim().startsWith(scope)));
+    }
   }
 });
 

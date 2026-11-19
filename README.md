@@ -200,6 +200,25 @@ profile and sandbox disabled, against localhost only; existing decks, browser
 profiles and saved readings are not used. Owned processes and temporary files
 are cleaned up on success or failure. Ordinary `npm test` needs no browser.
 
+Optional native motion journey (same Node.js 22+, Go, Chrome prerequisites and
+private localhost fixture; outside ordinary Node test discovery):
+
+```bash
+npm run journey:motion
+```
+
+This sets both motion preferences through CDP before real setup/native input.
+Read-only MutationObserver/rAF sampling starts before entry and reveal. Native
+transition events and live animation property/duration/keyframes prove reduced
+Random's opposing 180ms opacity transitions and normal Random's 420ms 3D transform
+for individual reveal and Reveal All, followed by settled-face checks. No fixed
+sleep or mandatory intermediate frame is used. It also checks chosen insertion
+and first-frame static fronts under both preferences, skipped reduced entrance,
+face-down preference boundaries, static browse/saved fronts and decoded exact
+zoom images. Observations finish before zoom; subsequent checks reacquire nodes.
+The shared fixture owns and cleans up its temporary server, Chrome profile and
+two generated eight-card decks; no existing browser/user data is used.
+
 Separate cached-offline chosen-reading journey (same prerequisites and private
 fixture; does not replace the online journey):
 

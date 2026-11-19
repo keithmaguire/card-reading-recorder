@@ -1064,6 +1064,7 @@ button.share-close-btn:hover {
 
 :root {
   --flip-duration: 420ms;
+  --reveal-fade-duration: 180ms;
   --enter-duration: 350ms;
   --journal-thumb-size: 50px;
 }
@@ -1112,8 +1113,33 @@ button.share-close-btn:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-inner {
+  /* Random reveal crossfade: flatten only draw faces, never browse or saved cards. */
+  .draw-cards:not(.draw-cards--chosen) .card-slot .card-inner,
+  .draw-cards:not(.draw-cards--chosen) .card-face {
+    transform: none;
+    transform-style: flat;
     transition: none;
+  }
+
+  .draw-cards:not(.draw-cards--chosen) .card-face-back {
+    opacity: 1;
+  }
+
+  .draw-cards:not(.draw-cards--chosen) .card-face-front {
+    opacity: 0;
+  }
+
+  /* Only revealing interpolates; concealing or changing preference cannot fade a front in. */
+  .draw-cards:not(.draw-cards--chosen) .card-slot.revealed .card-face {
+    transition: opacity var(--reveal-fade-duration) ease;
+  }
+
+  .draw-cards:not(.draw-cards--chosen) .card-slot.revealed .card-face-back {
+    opacity: 0;
+  }
+
+  .draw-cards:not(.draw-cards--chosen) .card-slot.revealed .card-face-front {
+    opacity: 1;
   }
 }
 

@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test",
     "journey:chosen": "node scripts/chosen-reading-journey.mjs",
+    "journey:motion": "node scripts/reduced-motion-journey.mjs",
     "journey:chosen:offline": "node scripts/chosen-reading-offline.mjs"
   }
 }
