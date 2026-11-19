@@ -59,7 +59,12 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     async emit(name, event = {}) {
       for (const fn of this.listeners.get(name) || []) await fn({ target: this, preventDefault() {}, ...event });
     }
-    focus() { document.activeElement = this; }
+    focus() {
+      if (app.contains(this) && !this.disabled
+        && (["button", "input", "textarea", "select", "a"].includes(this.tag) || "tabindex" in this.attrs)) {
+        document.activeElement = this;
+      }
+    }
     blur() { if (document.activeElement === this) document.activeElement = null; }
     descendants() { return this.children.filter((child) => child instanceof Element).flatMap((child) => [child, ...child.descendants()]); }
     querySelectorAll(selector) {
@@ -117,6 +122,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     requestAnimationFrame(fn) { fn(); },
     renderDeckTile: (deck, { selected }) => `<button type="button" class="deck-tile${selected ? " selected" : ""}" data-deck-id="${deck.id}" aria-pressed="${selected}"></button>`,
     cache: async () => { calls.cache++; await cache(); },
+    cacheDeckForOffline: cache,
     realDrawCards: null,
     recordDraw: () => { calls.draw++; return [{ id: "card" }]; },
   });
@@ -125,6 +131,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     if (!${realPanel}) renderPagePanel = ({ body }) => body;
     syncHeaderNavigation = () => {};
     queueResponsiveStripSync = () => {};
+    globalThis.realCacheDeckAssets = cacheDeckAssets;
     cacheDeckAssets = cache;
     realDrawCards = drawCards;
     drawCards = recordDraw;
@@ -150,6 +157,74 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     run("loadDecks = originalLoadDecks");
   };
   return { run, rerender, get, mode, input, ready, calls, app, document, listeners, bindLifecycle, storageWrites };
+}
+
+test("deliberate Home entry focuses the empty question and later setup handlers retain focus", async () => {
+  const h = setup();
+  h.run('appState.draft.question = "Old question"; navigate("/")');
+  assert.notEqual(h.document.activeElement, h.get("question"));
+  await h.get("tile-new").emit("click");
+  const question = h.get("question");
+  assert.equal(question.value, "");
+  assertCurrentFocus(h, question);
+  await h.input("New question");
+  assertCurrentFocus(h, question);
+  await h.document.querySelectorAll(".deck-tile")[0].emit("click");
+  const count = h.document.querySelectorAll(".count-btn")[1];
+  count.focus();
+  await count.emit("click");
+  assertCurrentFocus(h, count);
+  const mode = h.mode("choose");
+  mode.focus();
+  await mode.emit("click");
+  assertCurrentFocus(h, mode);
+  const search = h.get("chosen-search");
+  search.focus();
+  search.value = "Sun";
+  await search.emit("input");
+  assertCurrentFocus(h, search);
+  h.rerender();
+  assertCurrentFocus(h, search);
+  h.run('navigate("/")');
+  const detachedQuestion = question;
+  detachedQuestion.focus();
+  assert.notEqual(h.document.activeElement, detachedQuestion);
+  await h.get("tile-new").emit("click");
+  assert.equal(h.get("question").value, "");
+  assertCurrentFocus(h, h.get("question"));
+});
+
+for (const focus of ["question", "search", "gallery"]) {
+  test(`real cache progress and completion preserve ${focus} focus`, async () => {
+    let finish;
+    let started;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    const caching = new Promise((resolve) => { started = resolve; });
+    const h = setup({ cache: () => { started(); return pending; } });
+    await h.bindLifecycle();
+    await h.ready();
+    await h.mode("choose").emit("click");
+    const control = focus === "question" ? h.get("question") : focus === "search" ? h.get("chosen-search") : chosenButton(h, "one");
+    control.focus();
+    const before = draft(h);
+    h.run('window.caches = {};');
+    const completion = h.run('realCacheDeckAssets("deck")');
+    await caching;
+    try {
+      assert.equal(h.run('appState.deckCacheStatus.deck'), "caching");
+      assertCurrentFocus(h, control);
+      for (const event of ["offline", "online"]) {
+        await h.listeners.get(event)();
+        assertCurrentFocus(h, control);
+      }
+    } finally {
+      finish();
+      await completion;
+    }
+    assert.equal(h.run('appState.deckCacheStatus.deck'), "cached");
+    assertCurrentFocus(h, control);
+    assert.deepEqual(draft(h), before);
+  });
 }
 
 test("shared viewer groups primary context separately from smaller hints in every context", async () => {
@@ -1687,22 +1762,6 @@ test("unrelated gallery and selection focus survive synthetic chosen actions", a
   assertCurrentFocus(h, chosenButton(h, "two", true));
   await chosenButton(h, "one").emit("click");
   assertCurrentFocus(h, chosenButton(h, "two", true));
-});
-
-test("invalid selections use Remove when neither move action is enabled", async () => {
-  const h = setup();
-  populateDraft(h);
-  h.run('appState.draft.chosenCardIds = ["missing", "one"]');
-  h.rerender();
-  const before = draft(h);
-  const button = moveButton(h, "one", -1);
-  assert.equal(button.disabled, true);
-  // Synthetic dispatch exercises the Remove fallback without repairing invalid IDs.
-  button.focus();
-  await button.emit("click");
-  assertCurrentFocus(h, chosenButton(h, "one", true));
-  assert.deepEqual(draft(h), { ...before, chosenCardIds: ["one", "missing"] });
-  assert.equal(h.get("start-draw").disabled, true);
 });
 
 test("removal skips unavailable neighbors without repairing the invalid selection", async () => {

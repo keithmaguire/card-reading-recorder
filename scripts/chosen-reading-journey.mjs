@@ -43,12 +43,22 @@ await withBrowserFixture(async (browser, { decks }) => {
 
   await click('#tile-new');
   equal(await observe('document.querySelector("#question").value'), '', 'Fresh question');
+  equal(await observe('document.activeElement === document.querySelector("#question")'), true, 'Fresh question focused before filling');
   equal(await observe('document.querySelector("[data-selection-mode=random]").getAttribute("aria-pressed")'), 'true', 'Random is default');
   await setup();
   await mode('choose');
   equal(await observe('Array.from(document.querySelectorAll("[data-choose-card-id]"), e => e.textContent.includes("Alpha Card"))'), Array(8).fill(true), 'Only active deck in gallery');
   await startDisabled(true);
   await fill('#chosen-search', 'aLpHa cArD 2');
+  equal(await observe('document.activeElement === document.querySelector("#chosen-search")'), true, 'Gallery search retains focus while editing');
+  await observe('window.dispatchEvent(new Event("offline"))');
+  await browser.wait('document.querySelector(".section-header .pill.offline")?.textContent === "Offline"', 'offline network badge');
+  await observe('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  equal(await observe('document.activeElement === document.querySelector("#chosen-search")'), true, 'Offline network refresh preserves gallery search focus');
+  await observe('window.dispatchEvent(new Event("online"))');
+  await browser.wait('document.querySelector(".section-header .pill.online")?.textContent === "Online"', 'online network badge');
+  await observe('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  equal(await observe('document.activeElement === document.querySelector("#chosen-search")'), true, 'Network refresh preserves gallery search focus');
   equal(await observe('Array.from(document.querySelectorAll("[data-choose-card-id]"), e => e.dataset.chooseCardId)'), ['2'], 'Case-insensitive display-name search');
   await choose('2');
   await fill('#chosen-search', 'no matching card');

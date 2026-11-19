@@ -11,8 +11,21 @@ const source = readFileSync(new URL("./app.js", import.meta.url), "utf8")
   .replace(/^import[\s\S]*?from ["'][^"']+["'];\n/gm, "")
   .replace(/\nbootstrap\(\);\s*$/, "\n");
 
-async function newReadingPage({ cacheDeckForOffline = async () => {} } = {}) {
-  const app = { innerHTML: "" };
+async function newReadingPage({ cacheDeckForOffline = async () => {}, duringLoading } = {}) {
+  const document = { activeElement: null, body: { classList: { toggle() {} } } };
+  const header = { focus() { document.activeElement = this; } };
+  let question;
+  let markup = "";
+  const app = {
+    get innerHTML() { return markup; },
+    set innerHTML(value) {
+      if (document.activeElement === question) document.activeElement = document.body;
+      markup = value;
+      const node = { focus() { if (question === this) document.activeElement = this; } };
+      question = window.location.pathname === "/new" ? node : null;
+    },
+  };
+  document.getElementById = (id) => ({ app, question, header })[id] ?? null;
   const listeners = new Map();
   const window = {
     location: { pathname: "/new" }, scrollY: 0, scrollTo() {},
@@ -26,7 +39,7 @@ async function newReadingPage({ cacheDeckForOffline = async () => {} } = {}) {
     cacheDeckForOffline,
     clampCardCount: Number,
     normalizeStoredReadings: (readings) => readings,
-    document: { getElementById: () => app, body: { classList: { toggle() {} } } },
+    document,
     window,
     requestAnimationFrame(callback) { callback(); },
   });
@@ -43,7 +56,17 @@ async function newReadingPage({ cacheDeckForOffline = async () => {} } = {}) {
     storage.saveCachedDecks = () => {};
     loadDecks = async () => { appState.decks = [{ id: "deck" }]; };
   `);
-  await run("bootstrap()");
+  let finishLoading;
+  if (duringLoading) {
+    context.loading = new Promise((resolve) => { finishLoading = resolve; });
+    run('loadDecks = async () => { await loading; appState.decks = [{ id: "deck" }]; };');
+  }
+  const boot = run("bootstrap()");
+  if (duringLoading) {
+    duringLoading({ document, header });
+    finishLoading();
+  }
+  await boot;
   run(`
     Object.assign(appState.draft, {
       question: "Keep this question", deckId: "deck", cardCount: 5,
@@ -54,7 +77,7 @@ async function newReadingPage({ cacheDeckForOffline = async () => {} } = {}) {
     });
   `);
   const draft = () => JSON.parse(run("JSON.stringify(appState.draft)"));
-  return { app, run, draft, window, listeners };
+  return { app, run, draft, window, listeners, document, header };
 }
 
 function freshDraft(before) {
@@ -66,6 +89,16 @@ function freshDraft(before) {
     gallerySearch: "",
   };
 }
+
+test("bootstrap focuses the question only when startup has no focused control", async () => {
+  const idle = await newReadingPage();
+  assert.equal(idle.document.activeElement, idle.document.getElementById("question"));
+  const busy = await newReadingPage({ duringLoading: ({ header }) => header.focus() });
+  assert.equal(busy.document.activeElement, busy.header);
+  assert.equal(busy.document.getElementById("question") !== null, true);
+  busy.run("renderCurrentRoute()");
+  assert.equal(busy.document.activeElement, busy.document.getElementById("question"));
+});
 
 test("preserving and network rerenders retain all valid new-reading inputs", async () => {
   const h = await newReadingPage();
@@ -117,6 +150,7 @@ test("fresh New Reading resets setup while retaining deck/count and runtime fiel
   h.run("renderCurrentRoute()");
   assert.equal(h.app.innerHTML, "");
   assert.deepEqual(h.draft(), freshDraft(before));
+  assert.equal(h.document.activeElement, h.document.getElementById("question"));
 });
 
 test("popstate entry from another page starts a fresh New Reading", async () => {
@@ -125,8 +159,10 @@ test("popstate entry from another page starts a fresh New Reading", async () => 
   h.window.location.pathname = "/";
   h.run("renderCurrentRoute()");
   assert.equal(h.app.innerHTML, "Home");
+  assert.notEqual(h.document.activeElement, h.document.getElementById("question"));
   h.window.location.pathname = "/new";
   h.listeners.get("popstate")({ type: "popstate", state: {} });
   assert.equal(h.app.innerHTML, "");
   assert.deepEqual(h.draft(), freshDraft(before));
+  assert.equal(h.document.activeElement, h.document.getElementById("question"));
 });

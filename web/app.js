@@ -140,7 +140,8 @@ async function bootstrap() {
   window.addEventListener("keydown", handleGlobalKeydown);
   bindHeaderNavigation();
 
-  renderCurrentRoute();
+  // Metadata loading must not take focus from a control used during startup.
+  renderCurrentRoute(false, !document.activeElement || document.activeElement === document.body);
 }
 
 async function loadDecks() {
@@ -236,13 +237,13 @@ function registerServiceWorker() {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
 
-function renderCurrentRoute(preserveScroll = false) {
+function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
   const route = parseRoute(window.location.pathname);
   if (route.name !== "new" || !preserveScroll) pendingStart = null;
   const redirect = guardRoute(route);
   if (redirect) {
     history.replaceState({}, "", redirect);
-    return renderCurrentRoute(preserveScroll);
+    return renderCurrentRoute(preserveScroll, focusFreshQuestion);
   }
 
   const app = document.getElementById("app");
@@ -275,6 +276,7 @@ function renderCurrentRoute(preserveScroll = false) {
         app.innerHTML = renderNew();
         bindNew();
       }
+      if (!preserveScroll && focusFreshQuestion) document.getElementById("question")?.focus();
       break;
     case "draw":
       app.innerHTML = renderDraw();
