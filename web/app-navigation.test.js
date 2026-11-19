@@ -82,11 +82,16 @@ async function newReadingPage({ cacheDeckForOffline = async () => {}, duringLoad
 
 function freshDraft(before) {
   return {
-    ...before,
     question: "",
+    deckId: before.deckId,
+    cardCount: before.cardCount,
     selectionMode: "random",
     chosenCardIds: [],
     gallerySearch: "",
+    drawnCards: [],
+    revealed: {},
+    interpretationText: "",
+    interpretationDirty: false,
   };
 }
 
@@ -144,7 +149,7 @@ test("cacheDeckAssets preserves all new-reading inputs during caching and comple
   assert.deepEqual(h.draft(), before);
 });
 
-test("fresh New Reading resets setup while retaining deck/count and runtime fields", async () => {
+test("fresh New Reading resets setup and runtime while retaining deck/count", async () => {
   const h = await newReadingPage();
   const before = h.draft();
   h.run("renderCurrentRoute()");

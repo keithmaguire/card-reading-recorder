@@ -259,5 +259,59 @@ await withBrowserFixture(async browser => {
     equal(await observe('Array.from(document.querySelectorAll(".draw-cards .card-slot"), e => e.classList.contains("revealed"))'),
       [false,false,false], 'Random interpretation editing does not reveal cards');
   }
-  console.log(`PASS: focused chosen native-input journey (${checks} assertions; keyboard desktop, 320/390 desktop-Chrome touch emulation; reduced preference before first chosen insertion).`);
+  // Real same-document session-history traversal, not injected app state or
+  // synthetic popstate/input. Reproduce the abandoned Alpha 1 / question A
+  // reading, then attempt to return after preparing B / Alpha 2 without Start.
+  await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  for (const origin of ['choose', 'random']) {
+    for (const complete of [false, true]) {
+      await header('/');
+      await fresh();
+      await browser.tabTo('#question', { shift: true });
+      await browser.replaceText('First reading A');
+      await keyboard('[data-count="1"]');
+      await mode(origin);
+      if (origin === 'choose') await keyboard('[data-choose-card-id="1"]');
+      await keyboard('#start-draw');
+      await path('/draw');
+      if (origin === 'random') await keyboard('[data-reveal="0"]');
+      await editInterpretation(`${origin} abandoned A`);
+      const active = await observe(`({ cards: Array.from(document.querySelectorAll('.draw-cards .card-face-front img'), e => e.alt),
+        revealed: Array.from(document.querySelectorAll('.draw-cards .card-slot'), e => e.classList.contains('revealed')),
+        interpretation: document.querySelector('#interpretation').value })`);
+      if (origin === 'choose') equal(active.cards, ['Alpha Card 1'], 'History repro starts precisely Alpha 1');
+      const history = await browser.send('Page.getNavigationHistory');
+      const entryId = history.entries[history.currentIndex].id;
+      equal(new URL(history.entries[history.currentIndex].url).pathname, '/draw', 'Native history target is current started Draw');
+      await header('/');
+      // Before abandonment, legitimate nonfresh history returns retain edits and reveals.
+      await browser.send('Page.navigateToHistoryEntry', { entryId });
+      await path('/draw');
+      equal(await observe(`({ cards: Array.from(document.querySelectorAll('.draw-cards .card-face-front img'), e => e.alt),
+        revealed: Array.from(document.querySelectorAll('.draw-cards .card-slot'), e => e.classList.contains('revealed')),
+        interpretation: document.querySelector('#interpretation').value })`), active, 'Nonfresh native history preserves active runtime');
+      await header('/');
+      await keyboard('#tile-new');
+      await path('/new');
+      equal(await observe('document.activeElement === document.querySelector("#question")'), true, 'Abandonment focuses fresh question');
+      equal(await observe('document.querySelector("#question").value'), '', 'Abandonment clears question');
+      equal(await observe('document.querySelector("[data-selection-mode=random]").getAttribute("aria-pressed")'), 'true', 'Abandonment resets mode');
+      await browser.insertText('Second reading B');
+      await keyboard('[data-deck-id="alpha"]');
+      equal(await observe('document.querySelector("[data-count=\'1\']").getAttribute("aria-pressed")'), 'true', 'Fresh New preserves count');
+      await mode('choose');
+      equal(await observe('document.querySelector("#chosen-search").value'), '', 'Abandonment clears search');
+      equal(await observe('document.querySelectorAll(".chosen-selection-item").length'), 0, 'Abandonment clears selection');
+      if (complete) await keyboard('[data-choose-card-id="2"]');
+      equal(await observe('document.querySelector("#start-draw").disabled'), !complete, 'Replacement readiness without Start');
+      if (complete) equal(await observe('Array.from(document.querySelectorAll(".chosen-selection-item"), e => e.dataset.cardId)'), ['2'], 'Replacement is Alpha 2, not started Alpha 1');
+      await browser.send('Page.navigateToHistoryEntry', { entryId });
+      await path('/new');
+      equal(await observe('document.querySelectorAll(".draw-cards, #interpretation, #save-reading").length'), 0,
+        `${origin} abandoned runtime never appears for ${complete ? 'valid' : 'incomplete'} unstarted replacement`);
+      equal(await observe('document.querySelector("#question").value'), '', 'Rejected history entry becomes fresh setup');
+    }
+  }
+  console.log(`PASS: focused chosen native-input journey (${checks} assertions; keyboard desktop, 320/390 desktop-Chrome touch emulation; reduced preference before first chosen insertion; chosen/random native history abandonment).`);
 });

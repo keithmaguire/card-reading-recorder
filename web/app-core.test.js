@@ -7,7 +7,7 @@ import {
   buildInterpretationDraft,
   buildInterpretationPrefill,
   buildReadingPayload,
-  canStartDraw,
+  readingRuntimeIdentity,
   clampCardCount,
   createReadingFromDraft,
   normalizeDeckDefinitions,
@@ -81,9 +81,22 @@ test("normalizeStoredReadings discards malformed data and repairs optional field
   assert.equal(readings[1].cards[0].position, 3);
 });
 
-test("canStartDraw requires a question and valid card count", () => {
-  assert.equal(canStartDraw({ question: "", cardCount: 3 }), false);
-  assert.equal(canStartDraw({ question: "Question", cardCount: 3 }), true);
+test("reading runtime identity rejects missing, empty, partial and mismatched cards", () => {
+  const draft = { question: "Question", deckId: "deck", cardCount: 2,
+    selectionMode: "choose", chosenCardIds: ["one", "two"],
+    drawnCards: [{ id: "one" }, { id: "two" }] };
+  const identity = readingRuntimeIdentity(draft);
+  assert.equal(typeof identity, "string");
+  for (const drawnCards of [undefined, {}, [], [{ id: "one" }],
+    [{ id: "one" }, { id: "one" }], [{}, {}], [{ id: "two" }, { id: "one" }]]) {
+    assert.equal(readingRuntimeIdentity({ ...draft, drawnCards }), null);
+  }
+  for (const change of [{ question: "Replacement" }, { deckId: "other" },
+    { cardCount: 1 }, { selectionMode: "random" }]) {
+    assert.notEqual(readingRuntimeIdentity({ ...draft, ...change }), identity);
+  }
+  assert.equal(readingRuntimeIdentity({ ...draft, revealed: { 0: true },
+    interpretationText: "Edited", interpretationDirty: true }), identity);
 });
 
 test("createReadingFromDraft snapshots the current draft", () => {

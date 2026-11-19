@@ -117,10 +117,19 @@ export function normalizeStoredReadings(rawReadings, deckLabelResolver = (deckId
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 
-export function canStartDraw(draft) {
-  const question = asString(draft?.question).trim();
-  const count = clampCardCount(draft?.cardCount);
-  return question.length > 0 && count >= 1 && count <= 7;
+// Compare against a private identity captured only by a successful Start.
+// Reveals and interpretation edits do not change the reading's identity.
+export function readingRuntimeIdentity(draft) {
+  if (!Array.isArray(draft?.drawnCards)) return null;
+  const ids = draft.drawnCards.map((card) => card?.id);
+  if (!ids.length || ids.length !== draft.cardCount
+    || ids.some((id) => typeof id !== "string" || !id)
+    || new Set(ids).size !== ids.length) return null;
+  if (draft.selectionMode === "choose"
+    && JSON.stringify(ids) !== JSON.stringify(draft.chosenCardIds)) return null;
+  return JSON.stringify([
+    draft.question, draft.deckId, draft.cardCount, draft.selectionMode, ids,
+  ]);
 }
 
 export function createReadingFromDraft(draft, deckLabelResolver, nowIso = new Date().toISOString()) {

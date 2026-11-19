@@ -124,7 +124,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     cache: async () => { calls.cache++; await cache(); },
     cacheDeckForOffline: cache,
     realDrawCards: null,
-    recordDraw: () => { calls.draw++; return [{ id: "card" }]; },
+    recordDraw: () => { calls.draw++; },
   });
   runInContext(source, context);
   runInContext(`
@@ -134,7 +134,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     globalThis.realCacheDeckAssets = cacheDeckAssets;
     cacheDeckAssets = cache;
     realDrawCards = drawCards;
-    drawCards = recordDraw;
+    drawCards = (deckId, count) => { recordDraw(); return realDrawCards(deckId, count); };
     appState.decks = [
       { id: "deck", cards: [
         { id: "one", name: "The Sun", imagePath: "/moon.jpg" },
@@ -157,6 +157,79 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     run("loadDecks = originalLoadDecks");
   };
   return { run, rerender, get, mode, input, ready, calls, app, document, listeners, bindLifecycle, storageWrites };
+}
+
+for (const mode of ["random", "choose"]) {
+  test(`${mode}: readiness and even matching cards do not authorize Draw before Start`, async () => {
+    const h = setup();
+    await h.ready();
+    if (mode === "choose") {
+      await h.mode(mode).emit("click");
+      h.run('appState.draft.chosenCardIds = ["one", "two", "three"]');
+    }
+    h.run('appState.draft.drawnCards = realDrawCards("deck", 3)');
+    if (mode === "choose") h.run('appState.draft.drawnCards = appState.decks[0].cards');
+    assert.equal(h.run('guardRoute({ name: "draw" })'), "/new");
+    h.run('navigate("/draw")');
+    assert.equal(h.run('window.location.pathname'), "/new");
+    assert.equal(h.get("save-reading"), undefined);
+    assert.deepEqual(draft(h).drawnCards, []);
+  });
+
+  for (const complete of [false, true]) {
+    test(`${mode}: fresh New abandons runtime before ${complete ? "valid" : "incomplete"} replacement and history return`, async () => {
+      const h = setup();
+      await h.ready();
+      if (mode === "choose") {
+        await h.mode(mode).emit("click");
+        h.run('appState.draft.chosenCardIds = ["one", "two", "three"]');
+      }
+      await h.get("start-draw").emit("click");
+      assert.equal(h.run('window.location.pathname'), "/draw");
+      h.run('appState.draft.revealed = { 0: true }; appState.draft.interpretationText = "Abandoned edit"; appState.draft.interpretationDirty = true');
+      const active = draft(h);
+      h.rerender();
+      assert.deepEqual(draft(h), active);
+      h.run('navigate("/"); navigate("/draw")');
+      assert.equal(h.run('window.location.pathname'), "/draw", "nonfresh return retains eligibility");
+      assert.deepEqual(draft(h), active);
+      h.run('navigate("/"); navigate("/new")');
+      assert.deepEqual(draft(h), { ...createReadingDraft(), deckId: "deck", cardCount: 3,
+        drawnCards: [], revealed: {}, interpretationText: "", interpretationDirty: false });
+      assert.equal(h.run("startedReadingIdentity"), null);
+      if (complete) {
+        await h.ready();
+        await h.mode("choose").emit("click");
+        h.run('appState.draft.chosenCardIds = ["three", "two", "one"]');
+        h.rerender();
+        assert.equal(h.get("start-draw").disabled, false);
+      }
+      h.run('window.location.pathname = "/draw"; renderCurrentRoute(false)');
+      assert.equal(h.run('window.location.pathname'), "/new");
+      assert.equal(h.get("save-reading"), undefined);
+      assert.equal(h.get("interpretation"), undefined);
+      assert.equal(h.document.querySelector(".draw-cards"), undefined);
+      assert.deepEqual(draft(h).drawnCards, []);
+    });
+  }
+
+  test(`${mode}: started Draw rejects changed setup or ordered runtime identities`, async () => {
+    const h = setup();
+    await h.ready();
+    if (mode === "choose") {
+      await h.mode(mode).emit("click");
+      h.run('appState.draft.chosenCardIds = ["one", "two", "three"]');
+    }
+    await h.get("start-draw").emit("click");
+    const original = draft(h);
+    for (const mutation of ['question = "Replacement"', 'deckId = "other-deck"',
+      'cardCount = 1', `selectionMode = "${mode === "choose" ? "random" : "choose"}"`,
+      'drawnCards = []', 'drawnCards = [...appState.draft.drawnCards].reverse()',
+      'drawnCards = appState.draft.drawnCards.map((card, i) => i ? card : { ...card, id: "foreign" })']) {
+      h.run(`appState.draft = ${JSON.stringify(original)}; appState.draft.${mutation}`);
+      assert.equal(h.run('guardRoute({ name: "draw" })'), "/new", mutation);
+    }
+  });
 }
 
 test("deliberate Home entry focuses the empty question and later setup handlers retain focus", async () => {

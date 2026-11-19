@@ -4,7 +4,7 @@ import {
   buildArchivePayload,
   buildInterpretationDraft,
   buildReadingPayload,
-  canStartDraw,
+  readingRuntimeIdentity,
   clampCardCount,
   createReadingFromDraft,
   escapeHtml,
@@ -39,6 +39,8 @@ const QUESTION_PLACEHOLDER = "The question for this reading";
 let drawEntranceDone = false;
 // Shared across setup bindings and cache/network progress renders.
 let pendingStart = null;
+// In-memory proof of a completed Start, never setup readiness or saved data.
+let startedReadingIdentity = null;
 let refreshNewSetup = null;
 let responsiveStripFrame = 0;
 
@@ -224,7 +226,9 @@ function navigate(path) {
 }
 
 function guardRoute(route) {
-  if (route.name === "draw" && !canStartDraw(appState.draft)) return APP_ROUTES.NEW;
+  if (route.name === "draw" && (startedReadingIdentity === null
+    || !validateReadingSetup(appState.draft, appState.decks).valid
+    || readingRuntimeIdentity(appState.draft) !== startedReadingIdentity)) return APP_ROUTES.NEW;
   if (route.name === "reading") {
     const exists = appState.readings.some((r) => r.id === route.readingId);
     if (!exists) return APP_ROUTES.HISTORY;
@@ -262,12 +266,15 @@ function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
       break;
     case "new":
       if (!preserveScroll) {
+        startedReadingIdentity = null;
         appState.draft = {
-          ...appState.draft,
-          question: "",
-          selectionMode: "random",
-          chosenCardIds: [],
-          gallerySearch: "",
+          ...createReadingDraft(),
+          deckId: appState.draft.deckId,
+          cardCount: appState.draft.cardCount,
+          drawnCards: [],
+          revealed: {},
+          interpretationText: "",
+          interpretationDirty: false,
         };
       }
       if (preserveScroll && refreshNewSetup && document.getElementById("question")) {
@@ -625,6 +632,7 @@ function bindNew() {
       closeSharedViewer(false);
       appState.draft.interpretationText = buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed);
       appState.draft.interpretationDirty = false;
+      startedReadingIdentity = readingRuntimeIdentity(appState.draft);
       drawEntranceDone = false;
       navigate(APP_ROUTES.DRAW);
     } finally {
