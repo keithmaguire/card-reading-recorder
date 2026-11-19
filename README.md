@@ -219,6 +219,32 @@ zoom images. Observations finish before zoom; subsequent checks reacquire nodes.
 The shared fixture owns and cleans up its temporary server, Chrome profile and
 two generated eight-card decks; no existing browser/user data is used.
 
+Optional focused native-input chosen-reading journey (same Node.js 22+, Go,
+`/usr/bin/google-chrome` prerequisites and private fixture/owned cleanup):
+
+```bash
+npm run journey:chosen:input
+```
+
+This follows native CDP Tab/Shift+Tab, Enter/Space and text input from Home's
+New Reading tile through real initial question autofocus, progressive setup,
+search, selection, Earlier/Later, removal/re-addition and exact chosen Draw order.
+It checks mode activation without navigation, disabled boundaries, connected
+usable focus and visible keyboard outlines. At 320px and 390px it uses actual
+CDP touch start/end taps for gallery and ordering controls (no drag), and checks
+page overflow, fitted text/controls, count wrapping and fitted Draw cards. Reduced
+motion is emulated before the **first** chosen insertion; read-only insertion and
+first-queued-frame observations check static face-up fronts, no entrance/flip and
+immediate interpretation/save. A short random start checks immediate interpretation
+before reveal. Home New/Browse tiles and header Home/History/Settings use actual
+route waits; render/zoom checks await queued frames, not fixed sleeps.
+
+These are desktop headless Chrome viewport, touch-input and reduced-preference
+emulations, not physical Android/iOS, mobile-browser or assistive-technology
+certification. This optional focused journey does not replace the existing
+online, offline or full motion journeys. Fake-CDP input/lifecycle unit tests in
+ordinary `npm test` launch neither Chrome nor Go.
+
 Separate cached-offline chosen-reading journey (same prerequisites and private
 fixture; does not replace the online journey):
 

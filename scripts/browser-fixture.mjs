@@ -158,7 +158,7 @@ export class Browser {
     return waitFor(() => this.evaluate(expression), label);
   }
 
-  async click(selector) {
+  async targetPoint(selector) {
     const encoded = JSON.stringify(selector);
     await this.wait(`(() => { const e = document.querySelector(${encoded}); return e && !e.disabled && e.getClientRects().length; })()`, `clickable ${selector}`);
     await this.evaluate(`document.querySelector(${encoded}).scrollIntoView({block:'center', behavior:'instant'})`);
@@ -171,18 +171,63 @@ export class Browser {
       return stable && box;
     }, `stable ${selector}`);
     const hit = await this.evaluate(`document.querySelector(${encoded}).contains(document.elementFromPoint(${point.x},${point.y}))`);
-    assert.ok(hit, `Unobscured click target: ${selector}`);
+    assert.ok(hit, `Unobscured input target: ${selector}`);
+    return point;
+  }
+
+  async click(selector) {
+    const point = await this.targetPoint(selector);
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
   }
 
-  async fill(selector, text) {
-    await this.click(selector);
+  /** Native input only; no synthetic DOM events or focus changes. */
+  async press(key, { shift = false } = {}) {
+    const keys = {
+      Tab: { code: 'Tab', windowsVirtualKeyCode: 9 },
+      Enter: { code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+      Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+      Escape: { code: 'Escape', windowsVirtualKeyCode: 27 },
+    };
+    assert.ok(keys[key], `Supported native key: ${key}`);
+    const { text, ...data } = { key, ...keys[key], modifiers: shift ? 8 : 0 };
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', ...data, ...(text ? { text, unmodifiedText: text } : {}) });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...data });
+  }
+
+  async insertText(text) {
+    if (text) await this.send('Input.insertText', { text });
+  }
+
+  /** Bounded traversal follows actual tab order, including backwards traversal. */
+  async tabTo(selector, { shift = false, limit = 80 } = {}) {
+    const expression = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); return !!e && e === document.activeElement && e.isConnected && !e.disabled && e.getClientRects().length > 0; })()`;
+    for (let step = 0; step <= limit; step++) {
+      if (await this.evaluate(expression)) return;
+      if (step === limit) break;
+      await this.press('Tab', { shift });
+      await this.evaluate('new Promise(resolve => requestAnimationFrame(resolve))');
+    }
+    throw new Error(`Native ${shift ? 'Shift+Tab' : 'Tab'} did not reach ${selector} within ${limit} steps`);
+  }
+
+  async tap(selector) {
+    const { x, y } = await this.targetPoint(selector);
+    await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  async replaceText(text) {
     await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65 });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65 });
     await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
-    if (text) await this.send('Input.insertText', { text });
+    await this.insertText(text);
+  }
+
+  async fill(selector, text) {
+    await this.click(selector);
+    await this.replaceText(text);
     await this.wait(`document.querySelector(${JSON.stringify(selector)})?.value === ${JSON.stringify(text)}`, `filled ${selector}`);
   }
 
