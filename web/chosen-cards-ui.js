@@ -7,11 +7,10 @@ export function filterChosenCards(deck, search) {
 }
 
 /** Render the replaceable gallery and count without touching setup controls. */
-export function renderChosenGallery(deck, draft, visibleCards = filterChosenCards(deck, draft.gallerySearch)) {
+export function renderChosenGallery(deck, draft) {
   const deckIds = new Set(deck.cards.map((card) => card.id));
   const positions = new Map(draft.chosenCardIds.filter((id) => deckIds.has(id)).map((id, index) => [id, index + 1]));
-  const visibleIds = new Set(visibleCards.map((card) => card.id));
-  const galleryCards = deck.cards.filter((card) => visibleIds.has(card.id));
+  const galleryCards = filterChosenCards(deck, draft.gallerySearch);
 
   const gallery = galleryCards.map((card) => {
     const position = positions.get(card.id);
@@ -51,8 +50,8 @@ export function renderChosenSelection(deck, draft) {
   };
 }
 
-export function renderChosenCards(deck, draft, visibleCards) {
-  const gallery = renderChosenGallery(deck, draft, visibleCards);
+export function renderChosenCards(deck, draft) {
+  const gallery = renderChosenGallery(deck, draft);
   const selection = renderChosenSelection(deck, draft);
   return `
     <section class="chosen-cards" aria-label="Choose cards">

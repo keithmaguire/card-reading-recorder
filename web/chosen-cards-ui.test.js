@@ -40,20 +40,19 @@ test("default gallery renders every selected-deck image and name as native unsel
   assert.deepEqual(selectionIds(html), []);
 });
 
-test("visible cards are an ID subset, never a source of foreign or forged metadata", () => {
+test("search uses only the current deck and excludes foreign selections from positions", () => {
   const html = renderChosenCards(deck, {
     ...draft,
     chosenCardIds: ["foreign-card", "card-2"],
-  }, [
-    { id: "foreign-card", name: "Foreign", imagePath: "/foreign.jpg" },
-    { id: "card-2", name: "Forged", imagePath: "/forged.jpg" },
-    { id: "card-2" },
-  ]);
+    gallerySearch: "cArD 2",
+  });
   assert.deepEqual(galleryButtons(html).map((button) => button[1]), ["card-2"]);
   assert.deepEqual(selectionIds(html), ["card-2"]);
   assert.match(html, /Showing 1 of 8 cards/);
   assert.match(html, /src="\/selected\/2.jpg"/);
-  assert.doesNotMatch(html, /Foreign|foreign|Forged|forged/);
+  assert.doesNotMatch(html, /Foreign|foreign/);
+  assert.match(galleryButtons(html)[0][0], /aria-label="Card 2 — Selected position 1"/);
+  assert.match(html, /1 of 3 cards selected/);
 
   const otherDeck = { id: "other", cards: [{ id: "other-card", name: "Other", imagePath: "/other.jpg" }] };
   const otherHtml = renderChosenCards(otherDeck, { ...draft, chosenCardIds: ["card-2", "other-card"] });
@@ -66,7 +65,7 @@ test("filtered gallery preserves full-deck selection order and accessible positi
     ...draft,
     chosenCardIds: ["card-7", "card-2", "card-5"],
     gallerySearch: "Card 2",
-  }, [deck.cards[1]]);
+  });
   assert.deepEqual(selectionIds(html), ["card-7", "card-2", "card-5"]);
   assert.equal(galleryButtons(html).length, 1);
   assert.match(galleryButtons(html)[0][0], /aria-pressed="true"/);
@@ -81,7 +80,7 @@ test("empty results retain the independent ordered selection and removal control
     ...draft,
     chosenCardIds: ["card-3", "card-1"],
     gallerySearch: "missing",
-  }, []);
+  });
   assert.match(html, /No cards match your search/);
   assert.match(html, /Showing 0 of 8 cards/);
   assert.equal(galleryButtons(html).length, 0);
@@ -250,9 +249,11 @@ test("missing images have a readable placeholder and retain the name", () => {
 
 test("rendering is deterministic and does not mutate frozen inputs", () => {
   const frozenDeck = Object.freeze({ cards: Object.freeze(deck.cards.map((card) => Object.freeze({ ...card }))) });
-  const frozenDraft = Object.freeze({ ...draft, chosenCardIds: Object.freeze(["card-4", "card-1"]) });
-  const visible = Object.freeze([frozenDeck.cards[0]]);
-  const before = JSON.stringify([frozenDeck, frozenDraft, visible]);
-  assert.equal(renderChosenCards(frozenDeck, frozenDraft, visible), renderChosenCards(frozenDeck, frozenDraft, visible));
-  assert.equal(JSON.stringify([frozenDeck, frozenDraft, visible]), before);
+  const frozenDraft = Object.freeze({ ...draft, gallerySearch: "cArD", chosenCardIds: Object.freeze(["card-4", "card-1"]) });
+  const before = JSON.stringify([frozenDeck, frozenDraft]);
+  const html = renderChosenCards(frozenDeck, frozenDraft);
+  assert.equal(html, renderChosenCards(frozenDeck, frozenDraft));
+  assert.deepEqual(galleryButtons(html).map((button) => button[1]), deck.cards.map((card) => card.id));
+  assert.deepEqual(selectionIds(html), ["card-4", "card-1"]);
+  assert.equal(JSON.stringify([frozenDeck, frozenDraft]), before);
 });
