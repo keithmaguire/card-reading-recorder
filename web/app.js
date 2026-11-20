@@ -1029,7 +1029,7 @@ function renderDraw() {
   const revealedCount = Object.values(appState.draft.revealed).filter(Boolean).length;
   const allRevealed = appState.draft.drawnCards.length > 0 && revealedCount >= appState.draft.drawnCards.length;
   if (appState.viewer.kind === "draw"
-    && (appState.viewer.index === null || !appState.draft.revealed[appState.viewer.index])) {
+    && (!Number.isInteger(appState.viewer.index) || !appState.draft.drawnCards[appState.viewer.index])) {
     closeSharedViewer(false);
   }
 
@@ -1066,6 +1066,20 @@ function renderDraw() {
     ${renderSharedViewerOverlay()}`;
 }
 
+function syncInterpretationDraft() {
+  if (appState.draft.interpretationDirty) return;
+  const nextText = buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed);
+  appState.draft.interpretationText = nextText;
+  const field = document.getElementById("interpretation");
+  if (field && field.value !== nextText) {
+    const { selectionStart, selectionEnd } = field;
+    field.value = nextText;
+    if (document.activeElement === field) {
+      field.setSelectionRange(selectionStart, selectionEnd);
+    }
+  }
+}
+
 function bindDraw() {
   const updateDrawRevealInstruction = () => {
     const hint = document.querySelector(".draw-reveal-instruction");
@@ -1075,20 +1089,6 @@ function bindDraw() {
     hint.textContent = allRevealed
       ? "Tap any card to examine it."
       : "Tap any card to reveal it.";
-  };
-
-  const syncInterpretationDraft = () => {
-    if (appState.draft.interpretationDirty) return;
-    const nextText = buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed);
-    appState.draft.interpretationText = nextText;
-    const field = document.getElementById("interpretation");
-    if (field && field.value !== nextText) {
-      const { selectionStart, selectionEnd } = field;
-      field.value = nextText;
-      if (document.activeElement === field) {
-        field.setSelectionRange(selectionStart, selectionEnd);
-      }
-    }
   };
 
   const syncRevealAllButton = () => {
@@ -1343,6 +1343,7 @@ function bindSharedViewerOverlay() {
       const idx = appState.viewer.index;
       if (idx === null) return;
       appState.draft.revealed[idx] = true;
+      syncInterpretationDraft();
       renderCurrentRoute(true);
     },
     onClose: () => closeSharedViewer(true),

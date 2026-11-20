@@ -1262,6 +1262,103 @@ for (const reducedMotion of [false, true]) {
   });
 }
 
+// Synthetic touch events cover the real touch listeners/adapter, not trusted
+// browser touch delivery. Both paths retain the actual Draw route and renderer.
+for (const navigation of ["keyboard", "touch"]) {
+  for (const edit of [undefined, "My own interpretation", ""]) {
+    test(`Random zoom ${navigation}: unrevealed neighbour and in-place flip (${edit === undefined ? "automatic" : edit === "" ? "empty edit" : "edited"})`, async () => {
+      const h = setup();
+      await h.bindLifecycle();
+      await h.ready();
+      h.run('appState.decks[0].cardback = "/back.jpg"');
+      await h.get("start-draw").emit("click");
+      const spread = draft(h);
+      const cards = () => h.document.querySelectorAll("[data-reveal]");
+      await cards()[0].emit("click");
+      if (edit !== undefined) {
+        h.get("interpretation").value = edit;
+        await h.get("interpretation").emit("input");
+        assert.equal(draft(h).interpretationDirty, true);
+      }
+      const initialText = draft(h).interpretationText;
+      await cards()[0].emit("click");
+
+      const shift = async (delta) => {
+        if (navigation === "keyboard") {
+          h.listeners.get("keydown")({ key: delta > 0 ? "ArrowRight" : "ArrowLeft", target: h.get("card-viewer-figure"), preventDefault() {} });
+        } else {
+          const figure = h.get("card-viewer-figure");
+          await figure.emit("touchstart", { changedTouches: [{ clientX: 150, clientY: 100 }] });
+          await figure.emit("touchend", { changedTouches: [{ clientX: delta > 0 ? 50 : 250, clientY: 100 }] });
+        }
+      };
+      const assertViewer = (index, revealed) => {
+        assert.equal(h.run("window.location.pathname"), "/draw");
+        assert.equal(h.run("appState.viewer.kind"), "draw");
+        assert.equal(h.run("appState.viewer.index"), index);
+        assert.equal(h.run("appState.viewer.readingId"), "");
+        assert.ok(h.get("card-viewer-backdrop"));
+        assert.equal(h.run("getSharedViewerContext().countLabel"), `${index + 1} of 3`);
+        assert.equal(h.run("getSharedViewerContext().total"), 3);
+        assert.equal(h.run("getSharedViewerContext().card.id"), spread.drawnCards[index].id);
+        assert.equal(h.run("getSharedViewerContext().isRevealed"), revealed);
+        assert.match(h.get("card-viewer-identity").textContent, new RegExp(`${index + 1} of 3`));
+        assert.equal(Boolean(h.get("card-viewer-flip")), !revealed);
+        assert.equal(h.document.querySelector(".card-zoom-image").getAttribute("alt"), revealed ? spread.drawnCards[index].name : "Card back");
+        assert.deepEqual(draft(h).drawnCards, spread.drawnCards);
+        assert.equal(draft(h).deckId, spread.deckId);
+        assert.equal(draft(h).question, spread.question);
+      };
+      assertViewer(0, true);
+      await shift(1);
+      assertViewer(1, false);
+      assert.match(h.get("card-viewer-identity").textContent, /Face down - click to turn over/);
+      assert.deepEqual(draft(h).revealed, { 0: true });
+      assert.equal(draft(h).interpretationText, initialText);
+      await shift(-1);
+      assertViewer(0, true);
+      await shift(1);
+      assertViewer(1, false);
+      assert.deepEqual(draft(h).revealed, { 0: true });
+      assert.equal(h.get("interpretation").value, initialText);
+
+      await h.get("card-viewer-flip").emit("click", { stopPropagation() {} });
+      assertViewer(1, true);
+      assert.deepEqual(draft(h).revealed, { 0: true, 1: true });
+      assert.ok(cards()[1].classList.contains("revealed"));
+      assert.equal(cards()[2].classList.contains("revealed"), false);
+      const expected = edit === undefined
+        ? core.buildInterpretationDraft(spread.drawnCards, { 0: true, 1: true }) : edit;
+      if (edit === undefined) assert.notEqual(expected, initialText);
+      assert.equal(draft(h).interpretationText, expected);
+      assert.equal(h.get("interpretation").value, expected);
+      assert.equal(draft(h).interpretationDirty, edit !== undefined);
+      await shift(-1);
+      assertViewer(0, true);
+      await shift(1);
+      assertViewer(1, true);
+      h.listeners.get("keydown")({ key: "Escape", preventDefault() {} });
+      assert.equal(h.get("card-viewer-backdrop"), undefined);
+      await cards()[1].emit("click");
+      assertViewer(1, true);
+      assert.deepEqual(draft(h).revealed, { 0: true, 1: true });
+      assert.equal(draft(h).interpretationText, expected);
+      assert.equal(h.get("interpretation").value, expected);
+    });
+  }
+}
+
+test("Draw zoom still closes for invalid indexed cards", async () => {
+  const h = setup();
+  await h.ready();
+  await h.get("start-draw").emit("click");
+  for (const index of [null, -1, 3, 1.5]) {
+    h.run(`openSharedViewer("draw", ${JSON.stringify(index)}); renderCurrentRoute(true)`);
+    assert.equal(h.run("appState.viewer.kind"), null);
+    assert.equal(h.get("card-viewer-backdrop"), undefined);
+  }
+});
+
 test("Random uses the current valid deck and count after deferred caching", async () => {
   let release;
   const h = setup({ cache: () => new Promise((resolve) => { release = resolve; }) });
