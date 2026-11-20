@@ -1,22 +1,22 @@
 ## MODIFIED Requirements
 
 ### Requirement: New Reading SHALL collect reading inputs before draw
-The New Reading page at `/new`, distinct from the Home dashboard, SHALL collect a non-whitespace question, one deck, a card count from 1 through 7, and a mutually exclusive Random draw or Choose cards mode. Random draw SHALL be the default. The selected deck SHALL contain at least the requested number of distinct cards. The page SHALL provide a Start Draw action for Random draw and a Start reading action for Choose cards. Mixed chosen/random readings SHALL NOT be supported.
+The New Reading page at `/new`, distinct from the Home dashboard, SHALL collect a non-whitespace question, one deck, a card count from 1 through 7, and a mutually exclusive Random draw or Choose cards mode. Random draw SHALL be the default. The selected deck SHALL contain at least the requested number of distinct cards. The page SHALL provide a Draw cards action for Random draw and a Start reading action for Choose cards. Mixed chosen/random readings SHALL NOT be supported.
 
 #### Scenario: Fresh reading setup
-- **WHEN** a fresh Home/New Reading setup is shown
+- **WHEN** a fresh New Reading setup at `/new` is shown, distinct from dashboard Home at `/`
 - **THEN** the question input is empty and shows placeholder hint text "The question for this reading"
 
 #### Scenario: Visiting Home resets draft question input
-- **WHEN** the user deliberately navigates to a fresh Home/New Reading setup from another page
-- **THEN** the question input is reset to an empty value with the placeholder hint text
+- **WHEN** the user deliberately navigates to a fresh New Reading setup at `/new` from another page (the historical scenario name does not mean dashboard Home at `/`)
+- **THEN** the question input is reset to an empty value with the placeholder hint text "The question for this reading"
 
 #### Scenario: Preserve an in-progress setup
 - **WHEN** an in-progress setup rerenders for cache progress or network status
 - **THEN** the question and valid setup selections are retained
 
 #### Scenario: Start a random reading
-- **WHEN** the user supplies a question, deck and valid card count in Random draw mode and activates Start Draw
+- **WHEN** the user supplies a question, deck and valid card count in Random draw mode and activates Draw cards
 - **THEN** the system draws that number of distinct cards from that deck and navigates to Draw Cards with the existing face-down reveal flow
 
 #### Scenario: Start a chosen reading with required inputs
@@ -36,7 +36,7 @@ The Draw Cards page SHALL display the selected number of cards in position order
 
 #### Scenario: Reveal a random card
 - **WHEN** the user activates a face-down card in a random reading on Draw Cards
-- **THEN** its face becomes visible and the unedited interpretation draft is updated without gating access to interpretation
+- **THEN** its face becomes visible and its name may replace the face-down marker in the unedited automatic interpretation draft without overwriting user-edited text or gating access to interpretation
 
 #### Scenario: Reveal the remaining cards
 - **WHEN** the user activates Reveal All in a random reading
@@ -63,7 +63,7 @@ The Draw Cards page SHALL immediately provide a multiline interpretation input b
 
 #### Scenario: Save a reading
 - **WHEN** the user enters interpretation text and activates Save Reading
-- **THEN** the system persists the reading locally with its final card order and navigates to Reading Detail (Saved)
+- **THEN** the system persists the question, deck, ordered card snapshots and interpretation locally with its final card order and opens saved Reading Detail
 
 ## ADDED Requirements
 
@@ -80,7 +80,7 @@ Random draw and Choose cards SHALL form one mutually exclusive setup selector th
 - **AND** invalid setup keeps that primary action disabled
 
 ### Requirement: Choose cards SHALL provide a searchable selected-deck gallery
-Choose cards mode SHALL provide a visual gallery containing only cards from the currently selected deck. Each card SHALL show its face image and display name, with a clear selected state and its selected position when applicable. Search SHALL match card display names case-insensitively. The selected-card list SHALL remain visible independently of gallery filtering.
+Choose cards mode SHALL provide a visual gallery containing only cards from the currently selected deck. Each card SHALL show its face image and display name, with a clear selected state and its selected position when applicable. Uniqueness SHALL use deck-card identity, not display name. Search SHALL match card display names case-insensitively. The selected-card list SHALL remain visible independently of gallery filtering.
 
 #### Scenario: Search the selected deck
 - **WHEN** the user enters search text in Choose cards mode

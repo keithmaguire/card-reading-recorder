@@ -1,3 +1,11 @@
+## Current residual scope
+
+Per parent context, `card-reader-codex-y5l.1` (fresh-question focus) and `.4` (reduced-motion crossfade) are complete and transferred into the officially archived `specified-card-readings` change for canonical promotion, with original blocks retained there in `original-artifacts.md`. They are no longer active replacements here. Only `.2` deck arrow navigation, `.3` unavailable-thumbnail fallback and `.5` approximately 120-character excerpt verification remain open. This UI change remains active. Chosen completion belongs to `4gq`; focus/crossfade retain their separate UI provenance.
+
+## Historical proposal (superseded status and transferred scope)
+
+The five-leaf and separate-active-chosen statements below describe the prior reconciliation, not current status. The remaining delta files are the authoritative residual scope.
+
 ## Why
 
 Most presentation work from this historical proposal is implemented and is now represented by canonical setup, cinematic reveal and journal capabilities. Reconciliation found remaining requirements that must not be silently dropped or described as complete.

@@ -1,3 +1,7 @@
+## Current planning and prerequisite status
+
+This migration remains planned (`card-reader-codex-t2o8`, per parent context). Chosen-reading `4gq` and all leaves, including zoom `.8`, mode/CTA `.9` and the browser journey, are complete. The pending/paused sequencing paragraph below is historical, not a current blocker or permission to access other worktrees. Future migration must preserve the integrated behavior and fixtures. UI focus `y5l.1` and crossfade `y5l.4` are separately completed canonical refinements; residual UI and PWA obligations remain active.
+
 ## Context
 
 The application is a static HTML/CSS/JavaScript PWA served by a small Go server. Its browser stylesheet is centralized, but not all authored design decisions are. Email needs independent inline presentation, JavaScript currently supplies visual strip and animation constants, and installed-app appearance includes metadata and icons. The user approved retaining plain web technologies rather than adding SCSS or Jinja.

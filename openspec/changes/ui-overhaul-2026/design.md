@@ -1,3 +1,7 @@
+## Current residual scope
+
+Per parent context, fresh focus `y5l.1` and crossfade `y5l.4` are complete and consolidated into archived `specified-card-readings`, with verbatim pre-transfer blocks retained there. This change remains active only for deck arrow navigation `.2`, failed-thumbnail fallback `.3` and excerpt-budget verification `.5`. Historical designs below do not reintroduce the transferred active replacements.
+
 ## Historical design context — reconciled 2026-11-15
 
 The implemented portions of this design are now represented by canonical specs. The revised proposal and remaining MODIFIED deltas define current outstanding work, tracked by Beads `card-reader-codex-y5l`; this whole change is not yet complete. New Reading refers to `/new`, not the separate Home dashboard. Original interaction/layout descriptions below are historical context, and newer user-approved canonical requirements take precedence. The user subsequently confirmed retaining first-card-face deck previews with cardback fallback and responsive count-button wrapping; contrary cardback-only or always-single-row descriptions below are superseded.

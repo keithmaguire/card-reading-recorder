@@ -1,11 +1,15 @@
 ## MODIFIED Requirements
 
 ### Requirement: New Reading SHALL present question input as the sole initial setup control
-The New Reading page at `/new`, distinct from the Home dashboard, SHALL initially show only the question input area. After a non-whitespace question is supplied, the flow SHALL progressively expose deck selection, card count and mutually exclusive Random draw / Choose cards controls. Choose cards mode SHALL additionally expose the selected-deck gallery and ordered selection before the reading can start. Random draw SHALL remain the initial mode.
+The New Reading page at `/new`, distinct from the Home dashboard, SHALL initially show only the question input area. After a non-whitespace question is supplied, the flow SHALL progressively expose deck selection, card count and mutually exclusive Random draw / Choose cards controls. Choose cards mode SHALL additionally expose the selected-deck gallery and ordered selection before the reading can start. Random draw SHALL remain the initial mode. Deliberate fresh entry SHALL focus the question textarea, abandon the prior active reading and reset draft-only choices and gallery search. Retained deck/count defaults alone SHALL NOT authorize Draw. Cache/network refreshes and subsequent interaction SHALL preserve the current question, valid setup state and control focus without repeatedly stealing focus. A legitimate nonfresh return to the still-active started reading SHALL retain its revealed cards and interpretation.
 
 #### Scenario: Enter a fresh setup
 - **WHEN** the user opens a fresh New Reading setup
 - **THEN** only the question textarea is visible and focused; deck, count, mode and chosen-card controls are not visible
+
+#### Scenario: Preserve interaction focus
+- **WHEN** cache/network updates refresh an in-progress setup
+- **THEN** current question, valid setup state and user control focus are preserved
 
 #### Scenario: Supply a question and deck
 - **WHEN** the user supplies a non-whitespace question and selects a deck

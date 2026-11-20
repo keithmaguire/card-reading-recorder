@@ -1,3 +1,9 @@
+## Current completion status
+
+Per parent acceptance context, chosen-reading `4gq` and its leaves are closed, including zoom identity `.8` and mode/CTA `.9`. Focus `y5l.1` and crossfade `y5l.4` were separately completed and transferred from UI; the chosen origin remains `n32`. See [completion provenance](completion-provenance.md) and [original artifacts](original-artifacts.md). The active/unfinished and future-test wording below records the earlier design stage, not current status. This docs operation does not rerun acceptance or certify physical platforms/assistive technology.
+
+## Historical design (current status above takes precedence)
+
 ## Baseline reconciliation — 2026-11-15
 
 This remains an active change: core implementation has landed, but browser/offline/keyboard acceptance and the separate mode/primary-action refinement are unfinished. Canonical specs now describe the verified committed baseline. The user confirmed that New Reading is `/new` (Home remains a dashboard) and interpretation is immediately available for random as well as chosen readings. References below to Home/New Reading mean the setup, not the dashboard. The matching deltas use canonical requirement names. Remaining initial-focus implementation is tracked in `card-reader-codex-y5l.1`; do not infer its completion from the scenario text.

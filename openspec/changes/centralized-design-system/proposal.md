@@ -1,3 +1,7 @@
+## Current planning status
+
+Design centralization remains planned (`card-reader-codex-t2o8`, per parent context), not implemented. The historical sequencing note below predates completion of chosen-reading `4gq`, including zoom `.8`, mode/CTA `.9` and its browser journey. Preserve those accepted refinements during future relocation; do not treat them as pending integration. No design-system requirement is promoted by the chosen-reading archive.
+
 ## Why
 
 The app's visual language is mostly defined in `web/styles.css`, but browser templates, JavaScript layout options, standalone email templates, PWA metadata and icon assets also contain design decisions. A visual redesign currently requires searching unrelated application code. The user requested one well-documented design location and confirmed that plain CSS, JavaScript and HTML are appropriate; introducing SCSS or Jinja would add unnecessary tooling.

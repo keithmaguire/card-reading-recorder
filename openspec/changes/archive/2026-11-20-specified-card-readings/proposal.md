@@ -1,3 +1,11 @@
+## Current completion status
+
+Per parent acceptance context, `card-reader-codex-4gq` and all leaves are closed, including zoom identity `.8` and mode/CTA `.9`. This change is ready for official archive. Separate completed UI focus `y5l.1` and crossfade `y5l.4` are consolidated for promotion, not attributed to the original `n32` request. See [completion provenance](completion-provenance.md) and [verbatim original artifacts](original-artifacts.md). No physical-platform or assistive-technology certification is claimed.
+
+## Historical proposal (status statements below superseded)
+
+The original impact/acceptance status is retained below as historical context, not current unfinished work.
+
 ## Why
 
 Users should be able to record a reading using cards they specify, including cards drawn from a physical deck, rather than having to accept an application-generated random draw.

@@ -20,17 +20,22 @@ The user confirmed these choices during reconciliation:
 | Change | Why it remains active | Beads source of truth |
 | --- | --- | --- |
 | `pwa-ui-pages-and-navigation` | Top-of-Settings help placement and actual iOS/Android/desktop native-share acceptance remain. | `card-reader-codex-zsp`, `card-reader-codex-e4v` |
-| `ui-overhaul-2026` | Initial focus, deck arrow keys, unavailable-thumbnail fallback, reduced-motion crossfade and excerpt-budget verification remain. | `card-reader-codex-y5l` |
-| `specified-card-readings` | Much core code has landed, but mode/CTA refinement and browser/offline/keyboard acceptance are not complete. | `card-reader-codex-4gq` |
-| `centralized-design-system` | The native-web design consolidation is specified and planned, not implemented. | `card-reader-codex-t2o` |
+| `ui-overhaul-2026` | Only deck arrow keys, unavailable-thumbnail fallback and approximately 120-character excerpt verification remain. | `card-reader-codex-y5l.2`, `.3`, `.5` |
+| `centralized-design-system` | The native-web design consolidation is specified and planned, not implemented. | `card-reader-codex-t2o8` |
 
 Historical proposal/design/checklist material is labelled where it conflicts with the reconciled baseline. Original full deltas remain in Git history. No historical checkbox was automatically marked complete. Do not interpret `openspec list` task counts as Beads progress: newer changes intentionally use Beads rather than a duplicate `tasks.md` tracker.
+
+## Completed chosen-reading promotion
+
+`specified-card-readings` is officially archived under `changes/archive/`; canonical reading UI, progressive setup and cinematic reveal now include the accepted chosen-reading behavior. Origin: `card-reader-codex-n32`; completion: `4gq` and all leaves, including zoom identity `.8` and mode/primary CTA `.9`. Separately completed UI fresh-question focus `y5l.1` and reduced-motion crossfade `y5l.4` were consolidated for promotion, not attributed to the original chosen request. The archive retains completion provenance and verbatim original proposal/design/deltas, including the transferred UI blocks.
+
+Completion/open/planned tracker statuses here are supplied parent acceptance context, not independently queried by this documentation operation. Physical-platform native-share acceptance remains active PWA work; no unrun assistive-technology certification is claimed. Design centralization remains planned.
 
 ## Maintaining the lifecycle
 
 1. Read the canonical capability before proposing a delta. ADDED introduces a genuinely new requirement; MODIFIED must match an existing canonical requirement name and include its complete intended replacement. Preserve baseline scenario names when extending them: validation also guards against accidentally dropping existing scenarios.
 2. Track implementation, blockers, validation and user decisions in Beads. Keep unfinished requirements active even if adjacent code has landed.
-3. Revalidate overlapping changes when rebasing or archiving. Setup and reveal are intentionally touched by both residual UI work and chosen-reading work; neither may silently erase the other's accepted requirements. Initial question focus is not yet implemented merely because both active deltas request it.
+3. Revalidate overlapping changes when rebasing or archiving. Fresh focus and reduced-motion crossfade are canonical after chosen-reading promotion; their superseded UI replacement blocks have been removed. Every surviving active MODIFIED block must retain the complete post-archive target, including its named scenarios and clauses; neither future UI nor PWA archival may erase accepted behavior.
 4. Review implemented behavior and actual acceptance evidence before archiving. Preserve unresolved gaps and unrun platform checks as active work.
 5. Archive a genuinely completed change with `openspec archive <name> --yes`, review the resulting canonical diffs, then validate again. Do not use `--skip-specs` or disable validation to conceal an incomplete feature.
 
