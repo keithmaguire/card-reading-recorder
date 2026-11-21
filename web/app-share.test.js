@@ -221,7 +221,7 @@ test("memoized promises prevent duplicate loads or content drift across preview 
   assert.deepEqual([emailLoads, cardLoads, fileLoads, capabilityChecks], [0, 2, 2, 1]);
 });
 
-test("text and JSON previews preserve exact payload strings without preparation", async () => {
+test("text previews preserve exact payload strings without preparation", async () => {
   const p = { textContent: `  ${dangerous}\r\n\n  `, jsonContent: JSON.stringify({ question: dangerous }, null, 2) };
   const content = createShareContent(p, {
     loadCardImageFile: () => { throw new Error("must not load"); },
@@ -229,7 +229,6 @@ test("text and JSON previews preserve exact payload strings without preparation"
   for (const mode of ["save-text", "copy", "other"]) {
     assert.equal(previewText(await buildSharePreviewMarkup(mode, content)), p.textContent);
   }
-  assert.equal(previewText(await buildSharePreviewMarkup("save-json", content)), p.jsonContent);
   const message = await content.getMessage();
   assert.equal(message.title, "Reading");
   assert.equal(message.text, p.textContent);

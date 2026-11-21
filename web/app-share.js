@@ -6,6 +6,27 @@ function safeImageDataUrl(value) {
     ? value : "";
 }
 
+// HTML parsing normalizes literal CR before entity expansion. Encode it in both
+// document content and the outer srcdoc attribute, without changing other formats.
+function escapeHtmlFile(value) {
+  return escapeHtml(value).replace(/\r/g, "&#13;");
+}
+
+/** Decode only already MIME-gated inline rasters; release the detached image. */
+export async function decodeHtmlImage(dataUrl) {
+  let image;
+  try {
+    image = new Image();
+    image.src = dataUrl;
+    await image.decode();
+    return image.naturalWidth > 0 && image.naturalHeight > 0;
+  } catch (_) {
+    return false;
+  } finally {
+    image?.removeAttribute("src");
+  }
+}
+
 async function attempt(load, fallback) {
   try {
     return await load();
@@ -20,9 +41,30 @@ export function createShareContent(payload, options = {}) {
     loadCardImageFile = async () => null,
     loadFileDataUrl = async () => "",
     canShareFiles = () => false,
+    decodeImage = decodeHtmlImage,
   } = options;
   let email;
   let messagePromise;
+  let htmlPromise;
+
+  function getHtml() {
+    return htmlPromise ??= (async () => {
+      const readings = payload.reading ? [payload.reading] : payload.readings || [];
+      const groups = await Promise.all(readings.map(async (reading, index) => {
+        const cards = await Promise.all((reading.cards || []).map(async (card) => {
+          const label = `${card.position}. ${card.name}`;
+          const file = await attempt(() => loadCardImageFile(card), null);
+          const candidate = safeImageDataUrl(file ? await attempt(() => loadFileDataUrl(file), "") : "");
+          const image = candidate && await attempt(() => decodeImage(candidate), false) === true ? candidate : "";
+          return `<figure><figcaption>${escapeHtmlFile(label)}</figcaption>${image
+            ? `<img src="${escapeHtmlFile(image)}" alt="${escapeHtmlFile(label)}">`
+            : '<p class="missing">Image unavailable — not included in this file.</p>'}</figure>`;
+        }));
+        return `<section><h2>${escapeHtmlFile(`Reading ${index + 1}: ${reading.question || "(untitled)"}`)}</h2><p>${escapeHtmlFile(reading.createdAt || "")} · ${escapeHtmlFile(reading.deckLabel || reading.deckId || "")}</p>${cards.join("") || '<p>No card images available.</p>'}</section>`;
+      }));
+      return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${escapeHtmlFile(payload.shareTitle || "Reading")}</title><style>body{font:1rem/1.6 system-ui,sans-serif;margin:0 auto;padding:1.25rem;max-width:60rem;color:#222;background:#fff;overflow-wrap:anywhere}pre{white-space:pre-wrap;font:inherit}figure{margin:1rem 0}img{display:block;max-width:100%;height:auto}figcaption{font-weight:bold}.missing{border:1px solid;padding:1rem}section{border-top:1px solid #aaa;margin-top:2rem}</style></head><body><h1>${escapeHtmlFile(payload.shareTitle || "Reading")}</h1><pre>${escapeHtmlFile(payload.textContent || "")}</pre>${groups.join("")}</body></html>`;
+    })();
+  }
 
   function getEmail() {
     if (!email) {
@@ -50,7 +92,7 @@ export function createShareContent(payload, options = {}) {
     })();
   }
 
-  return { payload, getEmail, getMessage };
+  return { payload, getEmail, getMessage, getHtml };
 }
 
 export async function buildSharePreviewMarkup(mode, content) {
@@ -68,8 +110,11 @@ export async function buildSharePreviewMarkup(mode, content) {
       : '<p class="muted share-preview-note">No image attachments; sharing text only.</p>';
     return `<header class="share-preview-header">${escapeHtml(message.title)}</header><pre class="share-preview share-preview-code">${escapeHtml(message.text)}</pre>${attachments}`;
   }
-  const text = mode === "save-json" ? content.payload.jsonContent : content.payload.textContent;
-  return `<pre class="share-preview share-preview-code">${escapeHtml(text)}</pre>`;
+  if (mode === "save-html") {
+    const html = await content.getHtml();
+    return `<iframe class="share-html-preview" title="HTML file preview" sandbox="" srcdoc="${escapeHtmlFile(html)}"></iframe>`;
+  }
+  return `<pre class="share-preview share-preview-code">${escapeHtml(content.payload.textContent)}</pre>`;
 }
 
 // Resolve once against the app origin; do not permit active schemes in image/open links.

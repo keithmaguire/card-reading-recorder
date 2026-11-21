@@ -257,7 +257,8 @@ label {
 input,
 select,
 textarea,
-button {
+button,
+.share-email-link {
   font: inherit;
 }
 
@@ -277,7 +278,8 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus,
-button:focus-visible {
+button:focus-visible,
+.share-email-link:focus-visible {
   outline: none;
   border-color: var(--action);
   box-shadow: 0 0 0 3px rgba(78, 203, 138, 0.18);
@@ -288,7 +290,8 @@ textarea {
   resize: vertical;
 }
 
-button {
+button,
+.share-email-link {
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: linear-gradient(180deg, #83e2af, var(--action));
   color: var(--action-contrast);
@@ -301,7 +304,8 @@ button {
   transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease;
 }
 
-button:hover {
+button:hover,
+.share-email-link:hover {
   transform: translateY(-1px);
   filter: brightness(1.06);
 }
@@ -312,7 +316,8 @@ button.secondary {
   color: var(--text);
 }
 
-button:disabled {
+button:disabled,
+.share-email-link[aria-disabled="true"] {
   opacity: 0.52;
   cursor: not-allowed;
   transform: none;
@@ -708,16 +713,16 @@ button.share-close-btn:hover {
 .share-email-link {
   display: inline-flex;
   align-items: center;
-  padding: 0.62rem 0.98rem;
-  min-height: 48px;
-  border-radius: var(--radius-md);
-  background: var(--action);
-  color: var(--action-contrast);
-  text-decoration: underline;
+  justify-content: center;
+  text-decoration: none;
 }
 
-.share-email-link[aria-disabled="true"] {
-  opacity: 0.5;
+.share-html-preview {
+  width: 100%;
+  height: 52vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: white;
 }
 
 .share-card-images {

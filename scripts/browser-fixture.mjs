@@ -355,6 +355,6 @@ export async function withBrowserFixture(journey) {
     owned.browser = await Browser.connect(targets.find((target) => target.type === 'page').webSocketDebuggerUrl);
     await owned.browser.send('Page.navigate', { url: origin });
     await owned.browser.wait('Boolean(document.querySelector("#tile-new"))', 'application bootstrap');
-    await journey(owned.browser, { origin, decks: fixtureDecks, stopServer: owned.stopServer });
+    await journey(owned.browser, { origin, decks: fixtureDecks, stopServer: owned.stopServer, fixtureDirectory: directory });
   }, owned);
 }

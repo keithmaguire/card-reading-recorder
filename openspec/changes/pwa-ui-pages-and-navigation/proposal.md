@@ -2,6 +2,8 @@
 
 The implemented portions of this historical PWA change have been reconciled into the canonical specs through `reconcile-implemented-baseline`. Actual mobile-platform share acceptance from the original validation plan remains unverified; automated capability tests are not a substitute for real iOS Safari and Android Chrome observations. The original top-of-Settings help requirement is also not yet implemented.
 
+The later USER-approved `html-file-sharing` change replaces visible JSON downloads/previews with standalone HTML files and labels the native, primary-button-styled Email anchor **Send as email**. Saved JSON records are unchanged; Email remains plain text. These decisions supersede older JSON-option wording below without closing the outstanding help or physical-platform acceptance work.
+
 ## What Changes
 
 - Retain outstanding cross-platform share/fallback acceptance and top-of-Settings help placement in this active delta.

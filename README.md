@@ -172,8 +172,8 @@ retain the previous usable offline manifest.
 
 ## Share Previews
 
-The share sheet offers Message, Email, Text, and JSON previews. Each preview uses
-the same prepared content as its share or download action. **Email text only** is
+The share sheet offers Message, Email, Text, and HTML previews. Each preview uses
+the same prepared content as its share or download action. **Send as email** is
 an ordinary mailto link with the complete subject/plain-text body for an editable,
 unsent draft—not an EML download or automatic send. It does not require Web Share.
 Handler availability cannot be detected; if no app opens or a long draft is
@@ -185,19 +185,30 @@ open/save links. Native copy/paste support varies by browser and mail app; save
 and attach manually when paste is unavailable. Images are **not** automatically
 included in Email. No clipboard API, image conversion or permission prompt is used.
 Message previews still show supported image attachments or text-only fallback.
-Text/JSON export formats and saved History are unchanged.
+**Save as HTML** replaces Save as JSON for individual readings and selected
+archives. Its sandboxed preview matches the standalone downloaded file, including
+full reading text and embedded card images. Unavailable images have explicit
+notices. Saved History and its JSON storage schema are unchanged.
 
 This follows the canonical sharing requirements promoted by the USER-approved
 [`plain-text-email-sharing`](openspec/changes/archive/2026-11-21-plain-text-email-sharing/proposal.md)
-change. Historical HTML/EML requirements are superseded; design centralization
+change. Historical HTML-email/EML requirements are superseded; design centralization
 remains planned. Physical mail-handler and image-paste verification remains open.
+The subsequent [`html-file-sharing`](openspec/changes/archive/2026-11-21-html-file-sharing/proposal.md)
+change promotes the standalone HTML-file option and matching **Send as email** control;
+HTML files are separate from the plain-text email draft.
 
 Optional private real-app Email journey (same Chrome/Go fixture prerequisites as
 below; run only after model subprocesses exit):
 
 ```bash
 node scripts/plain-text-email-journey.mjs
+node scripts/html-file-journey.mjs
 ```
+
+The HTML journey downloads only to an owned temporary directory, compares the
+file with the preview and opens it with the fixture server stopped. It also checks
+button presentation and narrow layouts; it does not certify physical mail clients.
 
 It checks actual Email preview/mailto equality, selected-archive state, native
 details/full-source decoded images and 320/390px layout. It intercepts the protocol

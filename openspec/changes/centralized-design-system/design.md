@@ -28,7 +28,7 @@ Use `web/design/` for authoritative visual sources. The planned organization is:
 - `README.md`: inventory, ownership, component mapping, editing recipes and verification commands.
 - `styles.css`: browser styles, organized and documented by tokens, foundations, components, responsive rules and reduced-motion behavior.
 - `layout.js`: named visual layout/motion policies consumed by existing application/layout logic where CSS alone is unsuitable.
-- Email preview and separate native image-panel styles belong in browser `styles.css`; no standalone email style module or HTML/EML generator is planned.
+- Email preview and separate native image-panel styles belong in browser `styles.css`; no standalone email style module or HTML Email/EML generator is planned. Distinct standalone HTML-file portable style definitions belong in the future central design ownership and are embedded in exported documents without remote dependencies.
 - `brand.json`: installed-app/browser brand metadata and references to icon sources.
 - `icons/`: UI and PWA artwork sources, retaining attribution/licensing information.
 
@@ -44,7 +44,7 @@ Document the exact runtime exception sites and their purpose. Content assets (ta
 
 ### Centralize browser email-preview and native image-panel styling
 
-The promoted `plain-text-email-sharing` contract supersedes standalone styled HTML/EML output and the proposed `web/design/email.js`. Future centralization moves only browser Email text-preview and separate native image-panel styles to ordinary central browser CSS. Preserve escaping, prepared subject/body equality, ordered reading/card image associations, selectable text, native image controls and safe links. Do not introduce email HTML/MIME output or migrate design sources as part of the email change. Standalone HTML-email style leaf `card-reader-codex-t2o.5` is superseded by `card-reader-codex-v32`, not implemented. Browser sharing styles remain covered by planned `.1` ownership, `.2` CSS relocation, `.3` inline-style cleanup and `.7`/`.8` drift/acceptance tasks; all other design work remains planned.
+The promoted `plain-text-email-sharing` contract supersedes standalone styled HTML Email/EML output and the proposed `web/design/email.js`. Future centralization moves browser Email text-preview and separate native image-panel styles to ordinary central browser CSS and separately owns portable style definitions for the approved `html-file-sharing` file export. The latter remains a standalone HTML file, never an Email body. Preserve escaping, prepared subject/body equality, ordered reading/card image associations, selectable text, native image controls and safe links. Do not introduce email HTML/MIME output or migrate design sources as part of the email change. Standalone HTML-email style leaf `card-reader-codex-t2o.5` is superseded by `card-reader-codex-v32`, not implemented. Browser sharing styles remain covered by planned `.1` ownership, `.2` CSS relocation, `.3` inline-style cleanup and `.7`/`.8` drift/acceptance tasks. New leaf `card-reader-codex-t2o.9` covers the distinct portable HTML-file style definitions and blocks final drift/acceptance work; this relocation is not implemented by adding HTML export. All other design work remains planned.
 
 ### Platform outputs may be generated, not independently authored
 

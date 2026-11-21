@@ -18,6 +18,8 @@ await withBrowserFixture(async (browser, { origin, decks }) => {
   const navigate = async (path) => {
     await browser.send('Page.navigate', { url: `${origin}${path}` });
     await browser.wait(`Boolean(document.querySelector(${JSON.stringify(path === '/settings' ? '#share-archive' : '#share-reading')}))`, 'saved fixture route');
+    await browser.wait(`document.readyState === 'complete' && Array.from(document.querySelectorAll('.reading-detail-cards img')).every(i => i.complete && i.naturalWidth > 0)`, 'saved view and valid card images loaded');
+    await observe('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     await observe(`(() => {
       Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
       Object.defineProperty(navigator, 'canShare', { configurable: true, value: undefined });

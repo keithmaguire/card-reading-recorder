@@ -11,7 +11,7 @@ The app's visual language is mostly defined in `web/styles.css`, but browser tem
 - Make `web/design/` the authoritative home for authored visual definitions, browser styles, layout/motion policy, browser Email-preview/image-panel presentation, branding and UI artwork.
 - Document entry points, ownership, component/selector mapping, tokens, plain-text Email versus browser preview/image-panel boundaries, generated outputs, runtime-measurement exceptions and verification commands in `web/design/README.md`.
 - Remove authored browser presentation literals from application templates and event/layout code; retain semantic markup and runtime measurements there.
-- Centralize ordinary browser Email-preview/image-panel CSS. The promoted `plain-text-email-sharing` contract retires standalone HTML/EML and the planned email style module; `card-reader-codex-t2o.5` is superseded, not implemented. Planned browser ownership/CSS/inline-style/drift/acceptance tasks cover sharing presentation without a redundant standalone email module.
+- Centralize ordinary browser Email-preview/image-panel CSS. The promoted `plain-text-email-sharing` contract retires styled HTML Email/EML and the planned email style module; distinct standalone HTML-file export under `html-file-sharing` will have portable styles owned centrally during the future migration; `card-reader-codex-t2o.5` is superseded, not implemented. Planned browser ownership/CSS/inline-style/drift/acceptance tasks cover sharing presentation without a redundant standalone email module.
 - Centralize PWA/brand metadata and UI icon sources, with checked generated compatibility outputs where platform-required locations must remain outside the directory.
 - Add ownership, generated-output and offline import/precache checks, plus browser regression coverage.
 - Use small dependency-ordered Beads tasks, not a parallel Markdown task list.
@@ -27,7 +27,7 @@ The app's visual language is mostly defined in `web/styles.css`, but browser tem
 ## Impact
 
 - Browser: `web/styles.css`, application templates, responsive strip settings, motion settings, stylesheet/asset references and related tests.
-- Email/share: browser preview and native image-panel styles and regressions; preserve approved plain-text mailto behavior, image association and Text/JSON/Message contracts. No standalone email style source or HTML/EML output.
+- Email/share: browser preview and native image-panel styles and regressions; preserve approved plain-text mailto behavior, image association and Text/HTML-file/Message contracts and persisted JSON schemas. Portable HTML-file style definitions are in future central-design scope, without remote dependencies. No standalone email style source or HTML Email/EML output.
 - Branding/offline: HTML/PWA metadata, UI icons, service-worker shell version/precache, and browser-fixture asset copying.
 - Tooling: dependency-free Node checks or generation commands where needed. No SCSS, Jinja, template engine, CSS framework, bundler or mandatory browser dependency for basic `npm test`.
 - Sequencing: land or explicitly reconcile the pending zoom-caption and mode/CTA refinements before moving their files. Preserve the paused online browser journey and update its fixture asset discovery when necessary. This specification does not claim that the runtime migration is already implemented.

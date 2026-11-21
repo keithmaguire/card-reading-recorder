@@ -1755,7 +1755,7 @@ function openShareSheet(params) {
             <button class="secondary preview-mode-btn selected" type="button" data-preview-mode="message">Message</button>
             <button class="secondary preview-mode-btn" type="button" data-preview-mode="email">Email</button>
             <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-text">Text</button>
-            <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-json">JSON</button>
+            <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-html">HTML</button>
           </div>
           <div class="share-preview-frame" id="share-preview-frame">
             <p class="muted">Preparing preview…</p>
@@ -1765,9 +1765,9 @@ function openShareSheet(params) {
             <p class="share-how-label">Share as</p>
             <div class="share-actions">
               <button data-share="save-text">Save as Text</button>
-              <button class="secondary" data-share="save-json">Save as JSON</button>
+              <button class="secondary" data-share="save-html">Save as HTML</button>
               <button data-share="message">Send as Message</button>
-              <a class="button share-email-link" data-email-link>Email text only</a>
+              <a class="button share-email-link" data-email-link>Send as email</a>
             </div>
             <p class='muted' style='margin-top:0.5rem;font-size:0.87rem'>Sharing opens your device's share options. Sending may still depend on the app you choose and your connection.</p>
           </div>
@@ -1795,7 +1795,7 @@ function openShareSheet(params) {
             <button class="secondary preview-mode-btn selected" type="button" data-preview-mode="message">Message</button>
             <button class="secondary preview-mode-btn" type="button" data-preview-mode="email">Email</button>
             <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-text">Text</button>
-            <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-json">JSON</button>
+            <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-html">HTML</button>
           </div>
           <div class="share-preview-frame" id="share-preview-frame">
             <p class="muted">Preparing preview…</p>
@@ -1812,10 +1812,10 @@ function openShareSheet(params) {
           </div>
           <div class="share-option">
             <h4>Save to File</h4>
-            <p class="muted">Download selected readings as JSON or Text</p>
+            <p class="muted">Download selected readings as HTML or Text</p>
             <div class="button-row">
               <button data-share="save-text">Save as Text</button>
-              <button class="secondary" data-share="save-json">Save as JSON</button>
+              <button class="secondary" data-share="save-html">Save as HTML</button>
             </div>
           </div>
           <div class="share-option">
@@ -1826,7 +1826,7 @@ function openShareSheet(params) {
           <div class="share-option">
             <h4>Send as Email</h4>
             <p class="muted">Open an editable, unsent text draft. View the Email preview to copy text or copy/save card images separately.</p>
-            <a class="button share-email-link" data-email-link>Email text only</a>
+            <a class="button share-email-link" data-email-link>Send as email</a>
           </div>
         </section>
       </div>
@@ -1837,7 +1837,10 @@ function openShareSheet(params) {
   const backdrop = document.getElementById("share-backdrop");
   if (!backdrop) return;
 
+  let closed = false;
+  let selectionRevision = 0;
   function closeSheet() {
+    closed = true;
     ++previewRequest;
     backdrop.remove();
   }
@@ -1863,12 +1866,14 @@ function openShareSheet(params) {
     button.addEventListener("click", () => {
       const mode = button.getAttribute("data-archive-select");
       setArchiveSelection(mode);
+      ++selectionRevision;
       updatePreview();
     });
   });
 
   backdrop.querySelectorAll("[data-archive-reading-id]").forEach((input) => {
     input.addEventListener("change", () => {
+      ++selectionRevision;
       updatePreview();
     });
   });
@@ -1898,6 +1903,7 @@ function openShareSheet(params) {
   }
 
   async function updatePreview(mode = previewMode) {
+    if (closed) return;
     previewMode = mode;
     const requestId = ++previewRequest;
     const frame = backdrop.querySelector("#share-preview-frame");
@@ -1945,6 +1951,7 @@ function openShareSheet(params) {
 
   backdrop.querySelectorAll("[data-share]").forEach((button) => {
     button.addEventListener("click", async () => {
+      if (closed) return;
       const action = button.getAttribute("data-share");
       if (action === "close") {
         closeSheet();
@@ -1963,8 +1970,12 @@ function openShareSheet(params) {
         closeSheet();
         return;
       }
-      if (action === "save-json") {
-        downloadFile(payload.jsonFilename, payload.jsonContent, "application/json;charset=utf-8");
+      if (action === "save-html") {
+        const revision = selectionRevision;
+        const html = await content.getHtml();
+        if (closed || revision !== selectionRevision) return;
+        const filename = `${sanitizeFilename(payload.textFilename.replace(/\.txt$/, "")).slice(0, 91)}.html`;
+        downloadFile(filename, html, "text/html;charset=utf-8");
         closeSheet();
         return;
       }

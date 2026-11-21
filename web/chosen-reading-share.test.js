@@ -192,7 +192,7 @@ test("prepared single shares preserve reordered heading/image and file associati
       { position: 3, name: "The Moon", imageUrl: "https://example.test/cards/moon.png" },
     ],
   };
-  assert.equal(previewText(await buildSharePreviewMarkup("save-json", content)), JSON.stringify(expectedJson, null, 2));
+  assert.equal(payload.jsonContent, JSON.stringify(expectedJson, null, 2));
 });
 
 for (const includeLegacy of [false, true]) {
@@ -256,6 +256,6 @@ for (const includeLegacy of [false, true]) {
       if (mode === "message") assert.equal(previewHeader(markup), archiveMetadata.shareTitle);
       assert.equal(previewText(markup), expectedText);
     }
-    assert.equal(previewText(await buildSharePreviewMarkup("save-json", content)), JSON.stringify(expectedJson, null, 2));
+    assert.match(await content.getHtml(), /<!doctype html>/);
   });
 }
