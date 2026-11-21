@@ -187,8 +187,15 @@ included in Email. No clipboard API, image conversion or permission prompt is us
 Message previews still show supported image attachments or text-only fallback.
 **Save as HTML** replaces Save as JSON for individual readings and selected
 archives. Its sandboxed preview matches the standalone downloaded file, including
-full reading text and embedded card images. Unavailable images have explicit
-notices. Saved History and its JSON storage schema are unchanged.
+each actual question above one horizontal card row, then the full verbatim reading.
+Warm paper/ink styling, bounded uncropped faces and wrapping captions stay readable;
+narrow screens scroll the card row without widening the page. Date/deck/card-count
+metadata and archive export timestamp remain discreetly visible. Unavailable images
+retain their card slots and notices. Saved History and its JSON storage schema are unchanged.
+The USER-approved [`polished-html-layout`](openspec/changes/archive/2026-11-21-polished-html-layout/proposal.md)
+change replaces only the old flat HTML Text-dump template. Portable styles currently
+live in `web/app-share.js`; their future `card-reader-codex-t2o.9` centralization is
+still planned, not implemented.
 
 This follows the canonical sharing requirements promoted by the USER-approved
 [`plain-text-email-sharing`](openspec/changes/archive/2026-11-21-plain-text-email-sharing/proposal.md)
@@ -208,7 +215,9 @@ node scripts/html-file-journey.mjs
 
 The HTML journey downloads only to an owned temporary directory, compares the
 file with the preview and opens it with the fixture server stopped. It also checks
-button presentation and narrow layouts; it does not certify physical mail clients.
+button presentation, verbatim mixed-newline structured fields and seven-card geometry
+at 320/390/1024px. Viewport-only screenshots are retained in its printed private
+artifact directory for visual inspection; it does not certify physical mail clients.
 
 It checks actual Email preview/mailto equality, selected-archive state, native
 details/full-source decoded images and 320/390px layout. It intercepts the protocol

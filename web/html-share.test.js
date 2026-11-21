@@ -45,7 +45,12 @@ test('HTML is independently memoized, ordered, complete, escaped and independent
   const pending = content.getHtml();
   assert.equal(pending, content.getHtml());
   const html = await pending;
-  assert.ok(html.includes(`<pre>${escapeHtml(payload.textContent)}</pre>`));
+  assert.doesNotMatch(html, /<pre/);
+  for (const entry of payload.readings) {
+    assert.ok(html.includes(`<h1>${escapeHtml(entry.question)}</h1>`));
+    assert.ok(html.includes(`<div class="reading-body">${escapeHtml(entry.interpretation)}</div>`));
+  }
+  assert.ok(html.includes('<span class="export-date">2026-11-21T12:00:00Z</span>'));
   assert.equal((html.match(/<img /g) || []).length, 6);
   assert.deepEqual(loaded, ['one-1 <img>', 'one-2 <img>', 'one-3 <img>', 'two-1 <img>', 'two-2 <img>', 'two-3 <img>']);
   assert.ok(html.indexOf('one-3 &lt;img&gt;') < html.indexOf('two-1 &lt;img&gt;'));
@@ -69,7 +74,7 @@ test('missing, rejected and unsafe images retain their card association and visi
     assert.equal((html.match(/Image unavailable — not included in this file/g) || []).length, 3);
     assert.doesNotMatch(html, /<img /);
     for (const position of [1, 2, 3]) assert.match(html, new RegExp(`${position}\\. one-${position} &lt;img&gt;`));
-    assert.ok(html.includes(escapeHtml(content.payload.textContent)));
+    assert.ok(html.includes(`<div class="reading-body">${escapeHtml(content.payload.reading.interpretation)}</div>`));
   }
 });
 
@@ -95,14 +100,14 @@ test('HTML decode rejection, exceptions and unknown results fail closed without 
 test('browser decoder requires successful decode and nonzero dimensions and releases src on all outcomes', async () => {
   const original = globalThis.Image;
   try {
-    for (const outcome of ['valid', 'reject', 'zero', 'throw']) {
+    for (const outcome of ['valid', 'reject', 'zero', 'zero-height', 'throw']) {
       const calls = [];
       globalThis.Image = class {
         constructor() { if (outcome === 'throw') throw new Error('no decoder'); }
         set src(value) { calls.push(value); }
         async decode() { calls.push('decode'); if (outcome === 'reject') throw new Error('corrupt'); }
         get naturalWidth() { return outcome === 'zero' ? 0 : 1; }
-        get naturalHeight() { return 1; }
+        get naturalHeight() { return outcome === 'zero-height' ? 0 : 1; }
         removeAttribute(name) { calls.push(`remove:${name}`); }
       };
       assert.equal(await decodeHtmlImage(raster), outcome === 'valid');
@@ -118,15 +123,17 @@ test('browser decoder requires successful decode and nonzero dimensions and rele
 
 test('HTML-only serialization preserves raw CR, CRLF, LF and significant Unicode at both parse levels', async () => {
   const raw = 'CR\rCRLF\r\nLF\n<&"\'🌟';
-  const payload = { shareTitle: raw, textContent: raw, reading: { question: raw, createdAt: raw, deckLabel: raw, cards: [{ position: 1, name: raw }] } };
+  const payload = { shareTitle: raw, textContent: raw, jsonContent: JSON.stringify({ exportedAt: raw }), reading: { question: raw, interpretation: raw, createdAt: raw, deckLabel: raw, cardCount: raw, cards: [{ position: raw, name: raw }] } };
   const content = createShareContent(payload);
   const html = await content.getHtml();
   const escaped = escapeHtml(raw).replace(/\r/g, '&#13;');
-  assert.ok(html.includes(`<pre>${escaped}</pre>`));
+  assert.ok(html.includes(`<div class="reading-body">${escaped}</div>`));
   for (const tag of ['title', 'h1']) assert.ok(html.includes(`<${tag}>${escaped}</${tag}>`));
-  assert.ok(html.includes(`<figcaption>1. ${escaped}</figcaption>`));
-  assert.ok(html.includes(`<h2>Reading 1: ${escaped}</h2>`));
-  assert.ok(html.includes(`<p>${escaped} · ${escaped}</p>`));
+  assert.ok(html.includes(`<figcaption>${escaped}. ${escaped}</figcaption>`));
+  assert.ok(html.includes(`<span class="card-count">${escaped} cards</span>`));
+  assert.ok(html.includes(`<span class="export-date">${escaped}</span>`));
+  assert.ok(html.includes(`<span class="reading-date">${escaped}</span>`));
+  assert.ok(html.includes(`<span class="reading-deck">${escaped}</span>`));
   assert.equal(content.getEmail().text, raw);
   assert.equal((await content.getMessage()).text, raw);
   const preview = await buildSharePreviewMarkup('save-html', content);
@@ -134,6 +141,40 @@ test('HTML-only serialization preserves raw CR, CRLF, LF and significant Unicode
   // Also guard the outer parse layer if a document contains literal CR itself.
   const outer = await buildSharePreviewMarkup('save-html', { getHtml: async () => raw });
   assert.ok(outer.includes(`srcdoc="${escaped}"`));
+});
+
+test('one through seven cards use one ordered row before verbatim interpretation, never a flat dump', async () => {
+  for (let count = 1; count <= 7; count++) {
+    const source = reading(`count-${count}`);
+    source.cards = Array.from({ length: count }, (_, i) => ({ position: i + 1, name: 'Long card name '.repeat(20) + i }));
+    source.cardCount = count;
+    source.interpretation = `  1. ${source.cards[0].name}\r\n2. A numbered card is part of my reading\n\n完整 🌟  `;
+    const html = await createShareContent(buildReadingPayload(source)).getHtml();
+    assert.equal((html.match(/<figure>/g) || []).length, count);
+    assert.equal((html.match(/class="cards"/g) || []).length, 1);
+    assert.ok(html.indexOf('<h1>') < html.indexOf('<figure>'));
+    assert.ok(html.lastIndexOf('</figure>') < html.indexOf('class="reading-body"'));
+    let lastCaption = -1;
+    for (const card of source.cards) {
+      const offset = html.indexOf(`<figcaption>${card.position}. ${escapeHtml(card.name)}</figcaption>`);
+      assert.ok(offset > lastCaption, 'full card captions retain order');
+      lastCaption = offset;
+    }
+    assert.ok(html.includes(`<div class="reading-body">${escapeHtml(source.interpretation).replace(/\r/g, '&#13;')}</div>`));
+    assert.ok(html.includes(`<span class="card-count">${count} cards</span>`));
+    assert.doesNotMatch(html, /<pre|text-overflow|object-fit:cover/);
+    assert.match(html, /flex-wrap:nowrap/);
+    assert.match(html, /overflow-x:auto/);
+    assert.match(html, /object-fit:contain/);
+  }
+});
+
+test('empty interpretation gets a clean message, whitespace-only interpretation is preserved', async () => {
+  for (const interpretation of ['', '  \r\n  ']) {
+    const html = await createShareContent(buildReadingPayload({ ...reading('empty'), interpretation })).getHtml();
+    if (interpretation) assert.ok(html.includes(`<div class="reading-body">${interpretation.replace(/\r/g, '&#13;')}</div>`));
+    else assert.match(html, /<p class="empty-reading">No reading text available\.<\/p>/);
+  }
 });
 
 test('email anchor shares all base button selectors instead of approximate styling', () => {
