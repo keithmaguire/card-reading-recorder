@@ -173,10 +173,38 @@ retain the previous usable offline manifest.
 ## Share Previews
 
 The share sheet offers Message, Email, Text, and JSON previews. Each preview uses
-the same prepared content as its share or download action, including the email
-subject and HTML body. Message previews show the image attachments supported by
-your browser, or indicate text-only sharing. The receiving app may format or
-handle shared content differently.
+the same prepared content as its share or download action. **Email text only** is
+an ordinary mailto link with the complete subject/plain-text body for an editable,
+unsent draft—not an EML download or automatic send. It does not require Web Share.
+Handler availability cannot be detected; if no app opens or a long draft is
+incomplete, select/copy the full Email preview text manually. The sheet stays open.
+
+The Email preview's **Card images—copy or save separately** panel offers real
+full-source images. Use browser right-click/long-press copy/save or individual
+open/save links. Native copy/paste support varies by browser and mail app; save
+and attach manually when paste is unavailable. Images are **not** automatically
+included in Email. No clipboard API, image conversion or permission prompt is used.
+Message previews still show supported image attachments or text-only fallback.
+Text/JSON export formats and saved History are unchanged.
+
+This follows the canonical sharing requirements promoted by the USER-approved
+[`plain-text-email-sharing`](openspec/changes/archive/2026-11-21-plain-text-email-sharing/proposal.md)
+change. Historical HTML/EML requirements are superseded; design centralization
+remains planned. Physical mail-handler and image-paste verification remains open.
+
+Optional private real-app Email journey (same Chrome/Go fixture prerequisites as
+below; run only after model subprocesses exit):
+
+```bash
+node scripts/plain-text-email-journey.mjs
+```
+
+It checks actual Email preview/mailto equality, selected-archive state, native
+details/full-source decoded images and 320/390px layout. It intercepts the protocol
+boundary: **not** native mail-client, physical Firefox, send or native image-menu
+certification; no clipboard writes or user-directory downloads. Offline Email
+preparation remains covered by capability-neutral code/Node checks; this optional
+journey does not certify a server-offline reload.
 
 ## Tests
 

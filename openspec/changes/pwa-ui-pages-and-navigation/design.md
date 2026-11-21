@@ -2,6 +2,10 @@
 
 This document preserves the original design discussion; it is not the current normative baseline. Canonical `openspec/specs/` and the revised proposal/delta take precedence. The user confirmed the current Home dashboard and separate setup/browse, immediately visible interpretation, offline share preparation, install-time attempts to cache all decks, separate Text/JSON choices and question-first saved detail. Conflicting text below is superseded. Remaining actual-platform share acceptance is tracked in Beads `card-reader-codex-e4v`; top-of-Settings help placement is tracked in `card-reader-codex-zsp`. The user subsequently confirmed retaining the fitted/overlapping Draw row, superseding the older horizontal-scrolling intent below. No physical-platform pass or completed placement is inferred here.
 
+## Approved email supersession — 2026-11-21
+
+The promoted `plain-text-email-sharing` change (archived as `2026-11-21-plain-text-email-sharing`) replaces historical HTML/EML/email-file expectations: ordinary synchronous mailto, complete prepared plain text and safe subject, no Web Share dependency, no automatic download/send, no detectable-handler claim, and selectable full-text fallback. Optional real full-source images are separate, using native browser copy/save menus and safe open/save links with variable paste support and save-and-attach guidance. The sheet and selection remain open after Email. Canonical promotion does not complete remaining PWA physical-platform/help obligations or certify a physical mail handler, native image menu or paste support.
+
 ## Context
 
 The MVP is a local-only oracle/deck reading web app that must be installable as a PWA on phone and desktop-class browsers. Data is stored on-device only, random draw is client-side, offline operation supports viewing plus save-to-file sharing, and message/email sharing requires online mode.
@@ -270,8 +274,8 @@ Reading Detail:
   - Guard `network == online`.
   - Action: invoke platform share composer with single-reading payload.
 - Event `SEND_EMAIL`:
-  - Guard `network == online`.
-  - Action: invoke email composer with single-reading payload.
+  - Guard: reading exists locally (no online or file-sharing gate).
+  - Action: activate a real mailto link with full prepared single-reading subject/plain body; retain the sheet and manual-copy/image fallback.
 - Offline share attempt:
   - Action: block and show offline limitation message.
 - Event `GO_HISTORY` -> `/history`.
@@ -293,8 +297,8 @@ Settings / Decks:
   - Guard `network == online`.
   - Action: invoke platform share composer with archive payload.
 - Event `SEND_ARCHIVE_EMAIL`:
-  - Guard `network == online`.
-  - Action: invoke email composer with archive payload.
+  - Guard: at least one reading selected (no online or file-sharing gate).
+  - Action: activate a real mailto link with the complete prepared selected-archive subject/plain body; retain selection, sheet and manual-copy/image fallback.
 
 Install & Offline Help:
 - Read-only informational state.
@@ -343,9 +347,9 @@ Core guards:
 2. `Send as Message`
    - Helper copy: `Send using your device's share options`
    - Availability: online only
-3. `Send as Email`
-   - Helper copy: `Open your email app with this reading`
-   - Availability: online only
+3. `Email text only`
+   - Helper copy: `Open an editable, unsent text draft; copy/save images separately in the Email preview`
+   - Availability: online and offline; handler/delivery depends on the receiving app
 
 #### Share options (archive)
 1. `Save Archive to File`
@@ -354,9 +358,9 @@ Core guards:
 2. `Send Archive as Message`
    - Helper copy: `Send full archive using your device's share options`
    - Availability: online only
-3. `Send Archive as Email`
-   - Helper copy: `Open your email app with full archive content`
-   - Availability: online only
+3. `Email text only`
+   - Helper copy: `Open an editable, unsent text draft for selected readings; copy/save images separately`
+   - Availability: online and offline; handler/delivery depends on the receiving app
 
 #### Disabled-state copy (offline)
 - Disabled option badge: `Online required`
@@ -367,11 +371,11 @@ Core guards:
 - Single file saved: `Reading file saved`
 - Archive file saved: `Archive file saved`
 - Message handoff started: `Opening share options`
-- Email handoff started: `Opening email app`
+- Email: no success toast or handler-availability claim; retain full-text fallback and image access.
 
 #### Error and fallback copy
 - Generic share failure: `Couldn't complete sharing. Please try again.`
-- Message/email unavailable on device: `No compatible app was found for this sharing option.`
+- Message unavailable: explain capability limitation and retain file export. Email handler availability cannot be detected; explain manual text-copy fallback without an unsupported-device claim.
 - File save failure: `Couldn't save file. Please check available storage and try again.`
 - Empty archive guard: `No readings available to share yet.`
 
@@ -471,22 +475,20 @@ Versioning:
   - Uses full text or JSON payload as chosen.
 - Send as Message:
   - Uses text template only (single or archive) to maximize share-target compatibility.
-- Send as Email:
-  - Uses subject/title template as email subject and text template as body.
+- Text Email:
+  - Uses the same prepared subject and full plain-text body as its preview; UTF-8 query escaping and header-safe subject, no truncation.
+  - Images remain separate; no HTML/EML, automatic send/download, clipboard API or promise of pasted-image support.
 
 ### Platform Behavior Matrix and Fallback Rules
 
-#### Capability checks (in order)
-1. Connectivity check for network share actions (`online` required).
-2. Native share availability (`navigator.share` and policy/user-gesture constraints).
-3. Email compose availability (`mailto:` handling or equivalent).
-4. Fallback to Save to File when network share path is unavailable.
+#### Capability checks
+Message uses native share and attachment capabilities without an online-only gate. Email uses an ordinary real mailto anchor synchronously, without checking navigator.share/canShare or fetching images. Handler availability cannot be detected. Full selectable text remains available for missing handlers and client URI limits; Email never auto-downloads EML. The optional native image panel is separate from the text draft.
 
 #### Platform matrix
 
 | Platform | Send as Message | Send as Email | Save to File | Primary fallback if unavailable |
 |---|---|---|---|---|
-| iOS Safari (PWA/browser) | Prefer native share sheet via `navigator.share` | Prefer `mailto:` deep link; fallback to native share with email-like payload | Supported via file download/share-save flow | Show fallback prompt and route to Save to File |
+| iOS Safari (PWA/browser) | Prefer native share sheet via `navigator.share` | Ordinary text-only `mailto:` link; selectable full-text fallback | Supported via file download/share-save flow | Show fallback prompt and route to Save to File |
 | Android Chrome (PWA/browser) | Prefer native share sheet via `navigator.share` | Prefer `mailto:` deep link | Supported via file download | Show fallback prompt and route to Save to File |
 | Desktop Chrome/Edge | Try `navigator.share` when available; otherwise unavailable | `mailto:` deep link | Supported via file download | Show fallback prompt and route to Save to File |
 | Desktop Safari/Firefox | Message share typically unavailable | `mailto:` deep link | Supported via file download | Show fallback prompt and route to Save to File |
@@ -495,9 +497,10 @@ Versioning:
 - If user selects `Send as Message` and platform cannot invoke a share target:
   - show: `Messaging share isn't available on this device. You can Save to File instead.`
   - keep share sheet open with `Save to File` highlighted.
-- If user selects `Send as Email` and no email handler is available:
-  - show: `Email sharing isn't available on this device. You can Save to File instead.`
-  - keep share sheet open with `Save to File` highlighted.
+- If user selects text Email:
+  - let the real mailto link open an editable unsent draft; do not detect a handler or claim success.
+  - keep the share sheet and selection open, with full selectable text and separate native image access.
+  - explain that long links can exceed mail-client limits and manual text copy is the fallback; no silent truncation.
 - If `navigator.share` invocation fails due to cancellation:
   - show non-error info toast: `Sharing canceled`.
 - If `navigator.share` invocation fails due to capability/runtime error:

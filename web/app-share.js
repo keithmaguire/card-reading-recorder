@@ -1,6 +1,6 @@
-import { escapeHtml, sanitizeFilename, slugify } from "./app-core.js";
+import { escapeHtml } from "./app-core.js";
 
-// Restrict inline previews to inert raster images, not SVG or arbitrary URLs.
+// Restrict inline Message previews to inert raster images, not SVG or arbitrary URLs.
 function safeImageDataUrl(value) {
   return typeof value === "string" && /^data:image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon);base64,[a-z0-9+/]*={0,2}$/i.test(value)
     ? value : "";
@@ -14,33 +14,24 @@ async function attempt(load, fallback) {
   }
 }
 
-/** Prepare each format once so preview and export use the same content and files. */
+/** Prepare formats independently; Email never waits for images or platform capabilities. */
 export function createShareContent(payload, options = {}) {
   const {
-    loadImageDataUrl = async () => "",
     loadCardImageFile = async () => null,
     loadFileDataUrl = async () => "",
     canShareFiles = () => false,
-    deckLabelResolver = (id) => id,
   } = options;
-  let emailPromise;
+  let email;
   let messagePromise;
 
   function getEmail() {
-    return emailPromise ??= (async () => {
-      const subject = payload.emailSubject;
-      const text = payload.textContent;
-      const html = payload.reading
-        ? await buildReadingEmailHtml(payload.reading, loadImageDataUrl, deckLabelResolver)
-        : buildArchiveEmailHtml(text, subject);
-      return {
-        subject,
-        html,
-        text,
-        eml: buildEmlDocument(subject, html, text),
-        filename: sanitizeFilename(payload.emailFilename || `${slugify(subject || "reading")}.eml`),
-      };
-    })();
+    if (!email) {
+      // A subject is one header, never a recipient or additional mail header.
+      const subject = String(payload.emailSubject || "").replace(/[\r\n]+/g, " ");
+      const text = payload.textContent || "";
+      email = { subject, text, href: `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` };
+    }
+    return email;
   }
 
   function getMessage() {
@@ -64,8 +55,8 @@ export function createShareContent(payload, options = {}) {
 
 export async function buildSharePreviewMarkup(mode, content) {
   if (mode === "email") {
-    const email = await content.getEmail();
-    return `<header class="share-preview-header">${escapeHtml(email.subject)}</header><iframe class="share-preview share-preview-email-frame" title="Email preview" sandbox="" srcdoc="${escapeHtml(email.html)}"></iframe>`;
+    const email = content.getEmail();
+    return `<header class="share-preview-header">${escapeHtml(email.subject)}</header><p class="muted">Email text only: opens an editable, unsent draft. Images are not included. If no email app opens or the draft is incomplete (long links may exceed your app’s limits), select and copy the full text below into your email app.</p><pre class="share-preview share-preview-code" tabindex="0" aria-label="Full email text">${escapeHtml(email.text)}</pre>${buildCardImagesMarkup(content.payload)}`;
   }
   if (mode === "message") {
     const message = await content.getMessage();
@@ -81,88 +72,28 @@ export async function buildSharePreviewMarkup(mode, content) {
   return `<pre class="share-preview share-preview-code">${escapeHtml(text)}</pre>`;
 }
 
-async function buildReadingEmailHtml(reading, loadImageDataUrl, deckLabelResolver) {
-  const imageCards = await Promise.all(reading.cards.map(async (card) => ({
-    position: card.position,
-    name: card.name,
-    imageDataUrl: safeImageDataUrl(await attempt(() => loadImageDataUrl(card.imagePath), "")),
-  })));
-
-  const cardMarkup = imageCards.map((card) => `
-    <section style="margin:0 0 24px;">
-      <h3 style="margin:0 0 10px;font:600 18px/1.4 Georgia,serif;color:#2f241d;">${escapeHtml(card.position)}. ${escapeHtml(card.name)}</h3>
-      ${card.imageDataUrl
-    ? `<img src="${escapeHtml(card.imageDataUrl)}" alt="${escapeHtml(card.name)}" style="display:block;width:100%;max-width:320px;height:auto;border:1px solid #d8c8b3;border-radius:12px;background:#f5efe6;" />`
-    : "<p style='margin:0;color:#6a5648;'>Image unavailable.</p>"}
-    </section>
-  `).join("");
-
-  return `
-    <html>
-      <body style="margin:0;padding:24px;background:#f6f0e7;color:#231812;font:16px/1.6 Georgia,serif;">
-        <article style="max-width:680px;margin:0 auto;background:#fffaf4;border:1px solid #e0d2be;border-radius:18px;padding:24px;">
-          <p style="margin:0 0 16px;font-size:13px;color:#7a6658;">${escapeHtml(reading.createdAt)}</p>
-          <h1 style="margin:0 0 18px;font-size:28px;line-height:1.2;color:#2a1f19;">${escapeHtml(reading.question)}</h1>
-          <p style="margin:0 0 20px;"><strong>Deck:</strong> ${escapeHtml(reading.deckLabel || deckLabelResolver(reading.deckId))}</p>
-          <section style="margin:0 0 22px;">
-            <h2 style="margin:0 0 12px;font-size:20px;color:#2f241d;">Cards</h2>
-            ${cardMarkup}
-          </section>
-          <section>
-            <h2 style="margin:0 0 10px;font-size:20px;color:#2f241d;">Interpretation</h2>
-            <p style="margin:0;white-space:pre-wrap;">${escapeHtml(reading.interpretation || "(none)")}</p>
-          </section>
-        </article>
-      </body>
-    </html>
-  `.trim();
-}
-
-function buildArchiveEmailHtml(textContent, subject) {
-  return `
-    <html>
-      <body style="margin:0;padding:24px;background:#f6f0e7;color:#231812;font:16px/1.6 Georgia,serif;">
-        <article style="max-width:680px;margin:0 auto;background:#fffaf4;border:1px solid #e0d2be;border-radius:18px;padding:24px;">
-          <h1 style="margin:0 0 18px;font-size:28px;line-height:1.2;color:#2a1f19;">${escapeHtml(subject)}</h1>
-          <pre style="margin:0;white-space:pre-wrap;font:15px/1.6 Georgia,serif;">${escapeHtml(textContent)}</pre>
-        </article>
-      </body>
-    </html>
-  `.trim();
-}
-
-function buildEmlDocument(subject, htmlBody, textBody) {
-  const htmlBase64 = encodeBase64Utf8(htmlBody);
-  const textBase64 = encodeBase64Utf8(textBody);
-  return [
-    "MIME-Version: 1.0",
-    `Subject: ${encodeMimeHeader(subject)}`,
-    'Content-Type: multipart/alternative; boundary="card-reader-boundary"',
-    "",
-    "--card-reader-boundary",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-    "",
-    textBase64,
-    "--card-reader-boundary",
-    'Content-Type: text/html; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-    "",
-    htmlBase64,
-    "--card-reader-boundary--",
-    "",
-  ].join("\r\n");
-}
-
-function encodeBase64Utf8(value) {
-  const bytes = new TextEncoder().encode(value);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
+// Resolve once against the app origin; do not permit active schemes in image/open links.
+function safeImageUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value, globalThis.location?.origin || "https://card-reader.invalid/");
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch (_) {
+    return "";
   }
-  return btoa(binary).replace(/(.{76})/g, "$1\r\n");
 }
 
-function encodeMimeHeader(value) {
-  return `=?UTF-8?B?${encodeBase64Utf8(value).replace(/\r?\n/g, "")}?=`;
+function buildCardImagesMarkup(payload) {
+  const readings = payload.reading ? [payload.reading] : payload.readings || [];
+  const groups = readings.map((reading, index) => {
+    const cards = (reading.cards || []).map((card) => {
+      const label = `${card.position}. ${card.name}`;
+      const url = safeImageUrl(card.imagePath);
+      return `<figure class="share-card-image"><figcaption>${escapeHtml(label)}</figcaption>${url
+        ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(label)}" loading="lazy" /><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open full image</a> <a href="${escapeHtml(url)}" download>Save image</a>`
+        : '<p class="muted">Image unavailable.</p>'}</figure>`;
+    }).join("");
+    return `<section><h4>${escapeHtml(`Reading ${index + 1}: ${reading.question || "(untitled)"}`)}</h4><p class="muted">${escapeHtml(reading.createdAt || "")} · ${escapeHtml(reading.deckLabel || reading.deckId || "")}</p>${cards || '<p class="muted">No card images available.</p>'}</section>`;
+  }).join("");
+  return `<details class="share-card-images"><summary>Card images—copy or save separately</summary><p class="muted">Use your browser’s right-click or long-press image menu to copy or save. Copy and paste availability varies by browser and email app; if paste is unavailable, save the image and attach it manually. Save links may open the image instead on some browsers. Images are not automatically included in Email.</p>${groups || '<p class="muted">No card images available.</p>'}</details>`;
 }

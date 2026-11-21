@@ -22,90 +22,95 @@ function unescapeHtml(value) {
   return value.replaceAll("&quot;", '"').replaceAll("&#39;", "'")
     .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 }
-function previewSource(markup) {
-  const match = markup.match(/srcdoc="([^"]*)"/);
-  assert.ok(match);
-  return unescapeHtml(match[1]);
-}
 function previewText(markup) {
   const match = markup.match(/<pre[^>]*>([\s\S]*?)<\/pre>/);
   assert.ok(match);
   return unescapeHtml(match[1]);
 }
-function mimeBody(eml, type) {
-  const part = eml.split("--card-reader-boundary\r\n").find((part) => part.startsWith(`Content-Type: ${type};`));
-  assert.ok(part);
-  const body = part.split("\r\n\r\n")[1].split("--card-reader-boundary--")[0];
-  return Buffer.from(body, "base64").toString("utf8");
-}
 async function assertEmailMatches(content) {
   const markup = await buildSharePreviewMarkup("email", content);
   const email = await content.getEmail();
-  assert.equal(previewSource(markup), email.html);
-  assert.equal(mimeBody(email.eml, "text/html"), previewSource(markup));
-  assert.equal(mimeBody(email.eml, "text/plain"), content.payload.textContent);
+  assert.equal(previewText(markup), email.text);
   assert.equal(email.text, content.payload.textContent);
-  const encodedSubject = email.eml.match(/Subject: =\?UTF-8\?B\?([^?]+)\?=/)[1];
-  assert.equal(Buffer.from(encodedSubject, "base64").toString("utf8"), email.subject);
+  const url = new URL(email.href);
+  assert.equal(url.protocol, "mailto:");
+  assert.equal(url.pathname, "");
+  assert.deepEqual([...url.searchParams.keys()], ["subject", "body"]);
+  assert.equal(url.searchParams.get("subject"), email.subject);
+  assert.equal(url.searchParams.get("body"), email.text);
   assert.ok(markup.includes(`>${escapeHtml(email.subject)}</header>`));
-  assert.match(markup, /sandbox=""/);
+  assert.doesNotMatch(markup, /<script>|<iframe/);
   return email;
 }
 
-test("reading preview and MIME contain identical HTML and exact Unicode text", async () => {
+test("reading Email preview and mailto preserve full Unicode text without image preparation", async () => {
   const content = createShareContent(payload(), {
-    loadImageDataUrl: async () => image,
-    deckLabelResolver: () => dangerous,
+    loadCardImageFile: () => { throw new Error("Email must not load files"); },
+    canShareFiles: () => { throw new Error("Email must not check file capability"); },
   });
-  const email = await assertEmailMatches(content);
-  assert.ok(email.html.includes(`src="${image}"`));
-  assert.ok(email.html.includes(escapeHtml(dangerous)));
-  assert.ok(email.html.includes(`<strong>Deck:</strong> ${escapeHtml(dangerous)}`));
-  assert.ok(email.html.includes(escapeHtml(content.payload.reading.interpretation)));
-  assert.ok(!email.html.includes("<script>"));
-  assert.match(email.html, /background:#fffaf4/);
-  assert.match(email.html, /max-width:320px/);
+  await assertEmailMatches(content);
+  const markup = await buildSharePreviewMarkup("email", content);
+  assert.ok(markup.includes(escapeHtml(dangerous)));
+  assert.match(markup, /<details/);
+  assert.match(markup, /loading="lazy"/);
+  assert.match(markup, /copy or save separately/);
+  assert.match(markup, /save the image and attach it manually/);
 });
 
-test("archive preserves exact escaped content and uses identical MIME and preview", async () => {
+test("archive long multiline Unicode and header/query injection preserve full body, safe subject", async () => {
   const archive = buildArchivePayload([reading()], ["reading-1"], { nowIso: "2026-02-03T12:00:00Z" });
-  archive.emailSubject = `${dangerous}\r\nBcc: nobody@example.com`;
-  archive.emailFilename = '../Draft <bad> É.eml';
+  archive.emailSubject = `${dangerous}\r\nBcc: nobody@example.com&to=evil@example.com?subject=x#hash`;
+  archive.textContent += `\r\n${dangerous} &body=oops?to=x#fragment + %`.repeat(10000);
   const content = createShareContent(archive);
   const email = await assertEmailMatches(content);
-  assert.equal(previewText(email.html), archive.textContent);
-  assert.equal(email.filename, "..-draft-bad-.eml");
-  assert.ok(!email.eml.includes("\r\nBcc:"));
+  assert.doesNotMatch(email.subject, /[\r\n]/);
+  assert.ok(email.href.length > 100000);
   assert.equal((await content.getMessage()).files.length, 0);
 });
 
-test("missing, failed, and unsafe email images gracefully use original fallback", async () => {
-  for (const loadImageDataUrl of [
-    undefined,
-    async () => { throw new Error("offline"); },
-    async () => 'javascript:alert(1)',
-    async () => 'data:image/svg+xml,<svg onload="alert(1)"/>',
-    async () => `${image}" onerror="alert(1)`,
-    async () => "https://example.com/image.png",
-  ]) {
-    const email = await assertEmailMatches(createShareContent(payload(), { loadImageDataUrl }));
-    assert.equal((email.html.match(/Image unavailable\./g) || []).length, 2);
-    assert.ok(!email.html.includes("<img"));
+test("missing and unsafe gallery URLs cannot become images or open/save links", async () => {
+  for (const imagePath of [undefined, "", "javascript:alert(1)", "data:image/svg+xml,<svg/>", "file:///tmp/card.png", "blob:https://example.com/id", "java\nscript:alert(1)"]) {
+    const p = payload();
+    p.reading.cards.forEach((card) => { card.imagePath = imagePath; });
+    const markup = await buildSharePreviewMarkup("email", createShareContent(p));
+    assert.equal((markup.match(/Image unavailable\./g) || []).length, 2);
+    assert.doesNotMatch(markup, /<img|target="_blank"| download/);
   }
 });
 
-test("email fallback interpretation, explicit deck label, and default filename", async () => {
-  const p = payload();
-  p.reading.interpretation = "";
-  p.reading.deckLabel = "Chosen & Deck";
-  p.emailFilename = "";
-  p.emailSubject = "A Reading";
-  const email = await createShareContent(p, {
-    deckLabelResolver: () => { throw new Error("must use explicit label"); },
-  }).getEmail();
-  assert.match(email.html, /\(none\)/);
-  assert.match(email.html, /Chosen &amp; Deck/);
-  assert.equal(email.filename, "a-reading.eml");
+test("gallery uses full sources in reading/card order, escapes labels, and handles no cards", async () => {
+  const r = reading();
+  r.cards[0].imagePath = '/full/one.png?x=1&y=2';
+  r.cards[0].thumbnailPath = '/thumb/one.png';
+  r.cards[1].imagePath = 'http://example.com/two.png';
+  const other = { ...r, id: 'other', question: 'Second reading' };
+  const excluded = { ...r, id: 'excluded', question: 'Excluded reading' };
+  const p = buildArchivePayload([r, excluded, other], ['other', r.id]);
+  const markup = await buildSharePreviewMarkup('email', createShareContent(p));
+  assert.deepEqual([...markup.matchAll(/<img src="([^"]+)"/g)].map((m) => unescapeHtml(m[1])), [
+    'https://card-reader.invalid/full/one.png?x=1&y=2', 'http://example.com/two.png',
+    'https://card-reader.invalid/full/one.png?x=1&y=2', 'http://example.com/two.png',
+  ]);
+  assert.ok(markup.indexOf('Reading 1:') < markup.indexOf('Reading 2: Second reading'));
+  assert.ok(markup.includes(escapeHtml(`1. ${dangerous}`)));
+  assert.doesNotMatch(markup, /Excluded reading|\/thumb\//);
+  assert.equal(buildArchivePayload([r], []), null);
+  assert.match(await buildSharePreviewMarkup('email', createShareContent({ textContent: '' })), /No card images available/);
+});
+
+test("relative image sources resolve from app origin even on a saved-reading route", async () => {
+  const previous = globalThis.location;
+  try {
+    globalThis.location = { origin: 'https://reader.test', href: 'https://reader.test/reading/saved' };
+    const p = payload();
+    p.reading.cards[0].imagePath = 'decks/full.png';
+    const markup = await buildSharePreviewMarkup('email', createShareContent(p));
+    assert.match(markup, /src="https:\/\/reader\.test\/decks\/full\.png"/);
+    assert.doesNotMatch(markup, /\/reading\/decks\//);
+  } finally {
+    if (previous === undefined) delete globalThis.location;
+    else globalThis.location = previous;
+  }
 });
 
 test("supported messages preview exact text, actual files, image data and escaped names", async () => {
@@ -209,11 +214,11 @@ test("memoized promises prevent duplicate loads or content drift across preview 
   ]);
   assert.equal(emailPromise, content.getEmail());
   assert.equal(messagePromise, content.getMessage());
-  assert.equal(previewSource(emailMarkup), (await emailPromise).html);
+  assert.equal(previewText(emailMarkup), (await emailPromise).text);
   assert.equal(previewText(messageMarkup), (await messagePromise).text);
   await buildSharePreviewMarkup("email", content);
   await buildSharePreviewMarkup("message", content);
-  assert.deepEqual([emailLoads, cardLoads, fileLoads, capabilityChecks], [2, 2, 2, 1]);
+  assert.deepEqual([emailLoads, cardLoads, fileLoads, capabilityChecks], [0, 2, 2, 1]);
 });
 
 test("text and JSON previews preserve exact payload strings without preparation", async () => {

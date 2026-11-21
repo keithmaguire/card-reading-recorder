@@ -9,6 +9,7 @@ The user confirmed these choices during reconciliation:
 - Home remains a dashboard; New Reading and Browse Cards remain separate pages.
 - Interpretation is immediately available, including before random cards are revealed.
 - Offline message/email preparation remains available; actual delivery depends on the receiving app and connectivity.
+- USER-approved [`plain-text-email-sharing`](changes/archive/2026-11-21-plain-text-email-sharing/proposal.md) is promoted and archived: ordinary text-only mailto, full selectable text fallback and separate native image access supersede HTML/EML email clauses. Earlier archives are unchanged. Physical mail-handler/image-paste verification remains open in `card-reader-codex-e4v`; design centralization remains planned. Standalone HTML-email style leaf `card-reader-codex-t2o.5` is superseded, not implemented; browser sharing styles remain covered by the other design tasks.
 - Installation attempts to cache every discovered deck; incomplete downloads are not complete offline decks.
 - Text and JSON remain separate export choices, and saved detail remains question-first.
 - Deck tiles retain first-card-face previews, with cardbacks as fallback.
@@ -21,7 +22,7 @@ The user confirmed these choices during reconciliation:
 | --- | --- | --- |
 | `pwa-ui-pages-and-navigation` | Top-of-Settings help placement and actual iOS/Android/desktop native-share acceptance remain. | `card-reader-codex-zsp`, `card-reader-codex-e4v` |
 | `ui-overhaul-2026` | Only deck arrow keys, unavailable-thumbnail fallback and approximately 120-character excerpt verification remain. | `card-reader-codex-y5l.2`, `.3`, `.5` |
-| `centralized-design-system` | The native-web design consolidation is specified and planned, not implemented. | `card-reader-codex-t2o8` |
+| `centralized-design-system` | The native-web design consolidation is specified and planned, not implemented. | `card-reader-codex-t2o` |
 
 Historical proposal/design/checklist material is labelled where it conflicts with the reconciled baseline. Original full deltas remain in Git history. No historical checkbox was automatically marked complete. Do not interpret `openspec list` task counts as Beads progress: newer changes intentionally use Beads rather than a duplicate `tasks.md` tracker.
 

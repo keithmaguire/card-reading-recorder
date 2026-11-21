@@ -705,11 +705,44 @@ button.share-close-btn:hover {
   color: var(--text);
 }
 
-.share-preview-email-frame {
+.share-email-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.62rem 0.98rem;
+  min-height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--action);
+  color: var(--action-contrast);
+  text-decoration: underline;
+}
+
+.share-email-link[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.share-card-images {
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.share-card-images summary {
+  cursor: pointer;
+}
+
+.share-card-image {
+  margin: 1rem 0;
+}
+
+.share-card-image img {
   display: block;
-  min-height: min(62vh, 760px);
-  height: min(62vh, 760px);
-  background: #ffffff;
+  max-width: 100%;
+  width: 320px;
+  height: auto;
+  margin: 0.5rem 0;
+}
+
+.share-preview-code {
+  user-select: text;
 }
 
 .share-preview-note {

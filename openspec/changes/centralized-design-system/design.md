@@ -1,17 +1,17 @@
 ## Current planning and prerequisite status
 
-This migration remains planned (`card-reader-codex-t2o8`, per parent context). Chosen-reading `4gq` and all leaves, including zoom `.8`, mode/CTA `.9` and the browser journey, are complete. The pending/paused sequencing paragraph below is historical, not a current blocker or permission to access other worktrees. Future migration must preserve the integrated behavior and fixtures. UI focus `y5l.1` and crossfade `y5l.4` are separately completed canonical refinements; residual UI and PWA obligations remain active.
+This migration remains planned (`card-reader-codex-t2o`, per parent context). Chosen-reading `4gq` and all leaves, including zoom `.8`, mode/CTA `.9` and the browser journey, are complete. The pending/paused sequencing paragraph below is historical, not a current blocker or permission to access other worktrees. Future migration must preserve the integrated behavior and fixtures. UI focus `y5l.1` and crossfade `y5l.4` are separately completed canonical refinements; residual UI and PWA obligations remain active.
 
 ## Context
 
-The application is a static HTML/CSS/JavaScript PWA served by a small Go server. Its browser stylesheet is centralized, but not all authored design decisions are. Email needs independent inline presentation, JavaScript currently supplies visual strip and animation constants, and installed-app appearance includes metadata and icons. The user approved retaining plain web technologies rather than adding SCSS or Jinja.
+The application is a static HTML/CSS/JavaScript PWA served by a small Go server. Its browser stylesheet is centralized, but not all authored design decisions are. Email is plain text under the promoted `plain-text-email-sharing` contract; its browser preview and separate native image panel still need ordinary browser styling. JavaScript currently supplies visual strip and animation constants, and installed-app appearance includes metadata and icons. The user approved retaining plain web technologies rather than adding SCSS or Jinja.
 
 ## Goals / Non-Goals
 
 **Goals:**
 - Give a designer one authoritative, documented directory to inspect and modify.
 - Separate presentation policy from application behavior and measured runtime data.
-- Preserve standalone email portability, accessibility, responsive behavior and offline operation.
+- Preserve plain-text email/preview equality, separate native image access, accessibility, responsive behavior and offline operation.
 - Preserve the appearance established by separately approved visual refinements during relocation.
 
 **Non-Goals:**
@@ -28,7 +28,7 @@ Use `web/design/` for authoritative visual sources. The planned organization is:
 - `README.md`: inventory, ownership, component mapping, editing recipes and verification commands.
 - `styles.css`: browser styles, organized and documented by tokens, foundations, components, responsive rules and reduced-motion behavior.
 - `layout.js`: named visual layout/motion policies consumed by existing application/layout logic where CSS alone is unsuitable.
-- `email.js`: named email style definitions, including any deliberately different email palette, typography, spacing and image rules.
+- Email preview and separate native image-panel styles belong in browser `styles.css`; no standalone email style module or HTML/EML generator is planned.
 - `brand.json`: installed-app/browser brand metadata and references to icon sources.
 - `icons/`: UI and PWA artwork sources, retaining attribution/licensing information.
 
@@ -42,11 +42,9 @@ Measured widths, calculated overlap/gaps, selected-card counts, card indices and
 
 Document the exact runtime exception sites and their purpose. Content assets (tarot deck images/manifests), user interpretation text, protocol/schema constants and functional validation limits are not UI design definitions. UI/PWA artwork and brand colors are.
 
-### Centralize email source, keep portable output
+### Centralize browser email-preview and native image-panel styling
 
-Email clients cannot be assumed to load app stylesheets or resolve CSS custom properties. Keep the existing email template structure and escaping behavior, but source its concrete visual values from `web/design/email.js`. Emitted email HTML must remain self-contained and inline-styled, including archive emails. The centralization rule applies to authored sources, not a ban on inline presentation in generated email output.
-
-Do not force browser and email palettes to match when that would change current appearance. Document intentional channel differences rather than silently restyling exports. Preview and emitted MIME HTML must continue to use the same prepared content and card order.
+The promoted `plain-text-email-sharing` contract supersedes standalone styled HTML/EML output and the proposed `web/design/email.js`. Future centralization moves only browser Email text-preview and separate native image-panel styles to ordinary central browser CSS. Preserve escaping, prepared subject/body equality, ordered reading/card image associations, selectable text, native image controls and safe links. Do not introduce email HTML/MIME output or migrate design sources as part of the email change. Standalone HTML-email style leaf `card-reader-codex-t2o.5` is superseded by `card-reader-codex-v32`, not implemented. Browser sharing styles remain covered by planned `.1` ownership, `.2` CSS relocation, `.3` inline-style cleanup and `.7`/`.8` drift/acceptance tasks; all other design work remains planned.
 
 ### Platform outputs may be generated, not independently authored
 
@@ -68,13 +66,13 @@ Each migration leaf must be individually reviewed, tested and integrated before 
 
 ## Validation Approach
 
-- Ownership checks reject new authored browser inline style literals or application-side design constants outside the directory, with narrow documented data-only and generated-email exceptions. Include negative controls so the guard demonstrably catches a new stray style.
+- Ownership checks reject new authored browser inline style literals or application-side design constants outside the directory, with narrow documented data-only exceptions. Include negative controls so the guard demonstrably catches a new stray style.
 - Generated metadata/icon output checks detect drift without writing files during basic tests.
 - Test actual entry-point and transitive runtime/CSS/asset precache coverage, not a manually duplicated import list alone.
-- Preserve existing unit, navigation, draft, reveal, normalization, share-preview and MIME/email-output regressions.
+- Preserve existing unit, navigation, draft, reveal, normalization, share-preview, mailto equality and separate native image-panel regressions.
 - Run optional real-browser online/offline, wide/narrow, keyboard, reduced-motion and visual-hierarchy checks. Verify styles and assets load after a server-offline reload, not just a mocked offline flag.
 - Keep `npm test` dependency-free and browser-optional. Run Go tests/vet/server build for integration.
 
 ## Risks / Trade-offs
 
-Moving CSS and artwork can break relative asset URLs, source-reading tests, stale service-worker clients and browser-fixture copies. Explicit loading/precache tests and staged commits mitigate this. A naive style guard can misclassify generated email or legitimate measurements; document and narrowly test exceptions rather than scanning every numeric literal indiscriminately. Design documentation must evolve with production sources or it will become another stale inventory.
+Moving CSS and artwork can break relative asset URLs, source-reading tests, stale service-worker clients and browser-fixture copies. Explicit loading/precache tests and staged commits mitigate this. A naive style guard can misclassify legitimate measurements; document and narrowly test exceptions rather than scanning every numeric literal indiscriminately. Design documentation must evolve with production sources or it will become another stale inventory.

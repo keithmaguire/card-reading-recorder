@@ -37,14 +37,13 @@ const singleBase = `reading-${readingDate}-sky-deck-what-have-i-chosen-from-rand
 const singleMetadata = {
   shareTitle: `Reading - ${readingDate} - Sky Deck`,
   emailSubject: `Reading - ${readingDate} - Sky Deck`,
-  textFilename: `${singleBase}.txt`, jsonFilename: `${singleBase}.json`, emailFilename: `${singleBase}.eml`,
+  textFilename: `${singleBase}.txt`, jsonFilename: `${singleBase}.json`,
 };
 const archiveMetadata = {
   shareTitle: `Reading Archive - ${archiveDate.date}`,
   emailSubject: `Reading Archive - ${archiveDate.date}`,
   textFilename: `reading-archive-${archiveDate.stamp}.txt`,
   jsonFilename: `reading-archive-${archiveDate.stamp}.json`,
-  emailFilename: `reading-archive-${archiveDate.stamp}.eml`,
 };
 
 function assertMetadata(payload, expected) {
@@ -90,28 +89,10 @@ function previewText(markup) {
   return decodeHtml(match[1]);
 }
 
-function previewEmail(markup) {
-  const match = markup.match(/srcdoc="([^"]*)"/);
-  assert.ok(match);
-  return decodeHtml(match[1]);
-}
-
 function previewHeader(markup) {
   const match = markup.match(/<header class="share-preview-header">([^<]*)<\/header>/);
   assert.ok(match);
   return decodeHtml(match[1]);
-}
-
-function mimeSubject(eml) {
-  const match = eml.match(/^Subject: =\?UTF-8\?B\?([^?]+)\?=$/m);
-  assert.ok(match);
-  return Buffer.from(match[1], "base64").toString("utf8");
-}
-
-function mimeBody(eml, type) {
-  const part = eml.split("--card-reader-boundary\r\n").find((value) => value.startsWith(`Content-Type: ${type};`));
-  assert.ok(part);
-  return Buffer.from(part.split("\r\n\r\n")[1], "base64").toString("utf8");
 }
 
 // Control completion order without timers: every request must start before any resolves.
@@ -139,7 +120,7 @@ test("reordered chosen draft snapshots and single exports retain the exact mode-
   assert.match(reading.id, /^r-\d+$/);
   assertSnapshot(reading);
   const payload = buildReadingPayload(reading, { origin: "https://example.test" });
-  keys(payload, ["shareTitle", "emailSubject", "textFilename", "jsonFilename", "emailFilename",
+  keys(payload, ["shareTitle", "emailSubject", "textFilename", "jsonFilename",
     "textContent", "messageTextContent", "jsonContent", "reading"]);
   assertMetadata(payload, singleMetadata);
   const expectedJson = {
@@ -164,40 +145,23 @@ test("prepared single shares preserve reordered heading/image and file associati
   const payload = buildReadingPayload(reading, { origin: "https://example.test" });
   const images = ["data:image/png;base64,c3Rhcg==", "data:image/png;base64,Zm9vbA==", "data:image/png;base64,bW9vbg=="];
   const files = [{ name: "star.png" }, { name: "fool.png" }, { name: "moon.png" }];
-  const imageLoader = reverseLoader(["/cards/star.png", "/cards/fool.png", "/cards/moon.png"],
-    new Map([["/cards/star.png", images[0]], ["/cards/fool.png", images[1]], ["/cards/moon.png", images[2]]]));
   const cardLoader = reverseLoader(["star", "fool", "moon"],
     new Map([["star", files[0]], ["fool", files[1]], ["moon", files[2]]]));
   const fileLoader = reverseLoader(files, new Map(files.map((file, index) => [file, images[index]])));
   const content = createShareContent(payload, {
-    loadImageDataUrl: imageLoader.load,
     loadCardImageFile: (card) => cardLoader.load(card.id),
     canShareFiles: (loaded) => { assert.deepEqual(loaded, files); return true; },
     loadFileDataUrl: fileLoader.load,
   });
   const emailPromise = content.getEmail();
   const messagePromise = content.getMessage();
-  await Promise.all([imageLoader.finish(), cardLoader.finish()]);
+  await cardLoader.finish();
   await fileLoader.finish();
   const email = await emailPromise;
   const message = await messagePromise;
-  const headingsAndImages = (html) => [...html.matchAll(/<h3[^>]*>([^<]+)<\/h3>\s*<img src="([^"]+)" alt="([^"]+)"/g)]
-    .map((match) => match.slice(1));
-  const expectedAssociations = [
-    ["1. The Star", images[0], "The Star"],
-    ["2. The Fool", images[1], "The Fool"],
-    ["3. The Moon", images[2], "The Moon"],
-  ];
-  assert.deepEqual(headingsAndImages(email.html), expectedAssociations);
-  assert.deepEqual(headingsAndImages(mimeBody(email.eml, "text/html")), expectedAssociations);
   assert.equal(email.text, singleText);
-  assert.equal(mimeBody(email.eml, "text/plain"), singleText);
-  assert.ok(email.html.includes("What have I chosen from random beginnings?"));
-  assert.ok(email.html.includes("A chosen direction can begin with a random thought."));
-  assert.doesNotMatch(email.html, /selectionMode|chosenCardIds|gallerySearch|draft-only|Selection mode:|Source:/i);
+  assert.equal(new URL(email.href).searchParams.get("body"), singleText);
   assert.equal(email.subject, singleMetadata.emailSubject);
-  assert.equal(email.filename, singleMetadata.emailFilename);
-  assert.equal(mimeSubject(email.eml), singleMetadata.emailSubject);
   assert.equal(message.title, singleMetadata.shareTitle);
   assert.equal(message.text, singleText);
   assert.deepEqual(message.files, files);
@@ -207,9 +171,13 @@ test("prepared single shares preserve reordered heading/image and file associati
   ]);
   const emailMarkup = await buildSharePreviewMarkup("email", content);
   assert.equal(previewHeader(emailMarkup), singleMetadata.emailSubject);
-  const emailPreview = previewEmail(emailMarkup);
-  assert.deepEqual(headingsAndImages(emailPreview), expectedAssociations);
-  assert.equal(emailPreview, mimeBody(email.eml, "text/html"));
+  assert.equal(previewText(emailMarkup), email.text);
+  assert.deepEqual([...emailMarkup.matchAll(/<img src="([^"]+)" alt="([^"]+)"/g)].map((match) => match.slice(1)), [
+    ["https://card-reader.invalid/cards/star.png", "1. The Star"],
+    ["https://card-reader.invalid/cards/fool.png", "2. The Fool"],
+    ["https://card-reader.invalid/cards/moon.png", "3. The Moon"],
+  ]);
+  assert.doesNotMatch(emailMarkup, /selectionMode|chosenCardIds|gallerySearch|draft-only|Selection mode:|Source:/i);
   const messagePreview = await buildSharePreviewMarkup("message", content);
   assert.equal(previewHeader(messagePreview), singleMetadata.shareTitle);
   assert.equal(previewText(messagePreview), singleText);
@@ -236,7 +204,7 @@ for (const includeLegacy of [false, true]) {
       includeLegacy ? [legacy.id, reading.id] : [reading.id], {
         nowIso: exportedAt, deckLabelResolver: (id) => id === "old" ? "Old Deck" : id,
       });
-    keys(payload, ["shareTitle", "emailSubject", "textFilename", "jsonFilename", "emailFilename", "textContent", "jsonContent"]);
+    keys(payload, ["shareTitle", "emailSubject", "textFilename", "jsonFilename", "readings", "textContent", "jsonContent"]);
     assertMetadata(payload, archiveMetadata);
     const expectedText = [
       "Reading Archive", `Total Readings: ${includeLegacy ? 2 : 1}`, `Exported: ${exportedAt}`, "",
@@ -270,14 +238,13 @@ for (const includeLegacy of [false, true]) {
     });
     const email = await content.getEmail();
     assert.equal(email.subject, archiveMetadata.emailSubject);
-    assert.equal(email.filename, archiveMetadata.emailFilename);
-    assert.equal(mimeSubject(email.eml), archiveMetadata.emailSubject);
     assert.equal(email.text, expectedText);
-    assert.equal(mimeBody(email.eml, "text/plain"), expectedText);
-    assert.equal(previewText(mimeBody(email.eml, "text/html")), expectedText);
+    assert.equal(new URL(email.href).searchParams.get("body"), expectedText);
     const emailMarkup = await buildSharePreviewMarkup("email", content);
     assert.equal(previewHeader(emailMarkup), archiveMetadata.emailSubject);
-    assert.equal(previewText(previewEmail(emailMarkup)), expectedText);
+    assert.equal(previewText(emailMarkup), expectedText);
+    assert.doesNotMatch(emailMarkup, /Do not export/);
+    assert.equal((emailMarkup.match(/<img /g) || []).length, includeLegacy ? 4 : 3);
     const message = await content.getMessage();
     assert.equal(message.title, archiveMetadata.shareTitle);
     assert.equal(message.text, expectedText);

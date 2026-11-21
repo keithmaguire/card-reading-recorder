@@ -198,7 +198,6 @@ export function buildReadingPayload(reading, options = {}) {
     emailSubject: `Reading - ${date} - ${resolvedDeckLabel}`,
     textFilename: `${base}.txt`,
     jsonFilename: `${base}.json`,
-    emailFilename: `${base}.eml`,
     textContent,
     messageTextContent: textContent,
     jsonContent: JSON.stringify({
@@ -280,7 +279,7 @@ export function buildArchivePayload(readings, selectedIds = [], options = {}) {
     emailSubject: `Reading Archive - ${localDate(nowIso)}`,
     textFilename: `reading-archive-${stamp}.txt`,
     jsonFilename: `reading-archive-${stamp}.json`,
-    emailFilename: `reading-archive-${stamp}.eml`,
+    readings: selectedReadings,
     textContent: header.concat(blocks).join("\n"),
     jsonContent: JSON.stringify({
       version: "1.0",

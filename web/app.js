@@ -1767,7 +1767,7 @@ function openShareSheet(params) {
               <button data-share="save-text">Save as Text</button>
               <button class="secondary" data-share="save-json">Save as JSON</button>
               <button data-share="message">Send as Message</button>
-              <button data-share="email">Send as Email</button>
+              <a class="button share-email-link" data-email-link>Email text only</a>
             </div>
             <p class='muted' style='margin-top:0.5rem;font-size:0.87rem'>Sharing opens your device's share options. Sending may still depend on the app you choose and your connection.</p>
           </div>
@@ -1825,8 +1825,8 @@ function openShareSheet(params) {
           </div>
           <div class="share-option">
             <h4>Send as Email</h4>
-            <p class="muted">Create an HTML email draft with inline card images</p>
-            <button data-share="email">Send as Email</button>
+            <p class="muted">Open an editable, unsent text draft. View the Email preview to copy text or copy/save card images separately.</p>
+            <a class="button share-email-link" data-email-link>Email text only</a>
           </div>
         </section>
       </div>
@@ -1889,11 +1889,9 @@ function openShareSheet(params) {
     if (!payload) return null;
 
     const content = createShareContent(payload, {
-      loadImageDataUrl: fetchImageDataUrl,
       loadCardImageFile: buildCardImageFile,
       loadFileDataUrl: blobToDataUrl,
       canShareFiles: (files) => Boolean(navigator.share && navigator.canShare?.({ files })),
-      deckLabelResolver: deckLabel,
     });
     preparedContents.set(key, content);
     return content;
@@ -1910,6 +1908,16 @@ function openShareSheet(params) {
     });
 
     const content = currentShareContent();
+    // The actual protocol link is ready synchronously, even while Message images load.
+    backdrop.querySelectorAll("[data-email-link]").forEach((link) => {
+      if (content) {
+        link.href = content.getEmail().href;
+        link.removeAttribute("aria-disabled");
+      } else {
+        link.removeAttribute("href");
+        link.setAttribute("aria-disabled", "true");
+      }
+    });
     if (!content) {
       frame.innerHTML = `<p class="muted">${isArchive ? "Select at least one reading to preview." : "No reading available to preview."}</p>`;
       return;
@@ -1964,12 +1972,6 @@ function openShareSheet(params) {
       if (action === "message") {
         await sendAsMessage(content);
         return;
-      }
-      if (action === "email") {
-        const sent = await sendAsEmail(content);
-        if (sent) {
-          closeSheet();
-        }
       }
     });
   });
@@ -2057,58 +2059,6 @@ function extensionForMimeType(type, path) {
     case "image/jpeg":
     default:
       return String(path || "").split(".").pop()?.toLowerCase() || "jpg";
-  }
-}
-
-async function sendAsEmail(content) {
-  if (!content) return false;
-
-  try {
-    const email = await content.getEmail();
-    const emailFile = new File([email.eml], email.filename, { type: "message/rfc822" });
-    if (navigator.share && navigator.canShare?.({ files: [emailFile] })) {
-      await navigator.share({
-        title: email.subject,
-        text: "Open with an email app to send this HTML reading draft.",
-        files: [emailFile],
-      });
-      return true;
-    }
-
-    downloadBlob(emailFile.name, emailFile, emailFile.type || "message/rfc822");
-    alert("Downloaded an HTML email draft because direct email handoff is not available on this device.");
-    return true;
-  } catch (error) {
-    if (error && error.name === "AbortError") {
-      return false;
-    }
-    alert("Couldn't prepare the email draft. You can Save to File instead.");
-    return false;
-  }
-}
-
-function downloadBlob(filename, blob, mimeType = blob.type) {
-  const url = URL.createObjectURL(new Blob([blob], { type: mimeType }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = sanitizeFilename(filename);
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
-
-async function fetchImageDataUrl(path) {
-  const url = absoluteUrl(path);
-  if (!url) return "";
-
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return "";
-    const blob = await response.blob();
-    return await blobToDataUrl(blob);
-  } catch (_) {
-    return "";
   }
 }
 

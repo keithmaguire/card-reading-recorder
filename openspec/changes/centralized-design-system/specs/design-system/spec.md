@@ -2,7 +2,7 @@
 
 ### Requirement: Authored design definitions SHALL have one authoritative location
 
-The application SHALL use `web/design/` as the authoritative source directory for browser visual styling, shared design tokens, visual layout and motion policy, standalone email presentation, browser/PWA brand metadata and UI icon artwork. Application renderers SHALL retain semantic structure and behavior while referencing named classes or central design definitions. The system SHALL use plain CSS, JavaScript and HTML without requiring SCSS, Jinja, a CSS framework, a template engine or a bundler for this consolidation.
+The application SHALL use `web/design/` as the authoritative source directory for browser visual styling, shared design tokens, visual layout and motion policy, browser Email-preview and native image-panel presentation, browser/PWA brand metadata and UI icon artwork. Application renderers SHALL retain semantic structure and behavior while referencing named classes or central design definitions. The system SHALL use plain CSS, JavaScript and HTML without requiring SCSS, Jinja, a CSS framework, a template engine or a bundler for this consolidation.
 
 #### Scenario: Locate a browser design decision
 - **WHEN** a maintainer needs to change typography, colors, spacing, decoration, responsive presentation or animation policy
@@ -16,10 +16,10 @@ The application SHALL use `web/design/` as the authoritative source directory fo
 
 ### Requirement: Design documentation SHALL identify ownership and editing workflows
 
-`web/design/README.md` SHALL document directory entry points, token categories, component/selector ownership, browser versus email presentation, layout/motion policies, branding/artwork, generated outputs and regeneration commands, permitted runtime exceptions and verification commands. Root project documentation SHALL link to this guide. Documentation SHALL reflect implemented sources, not describe a migration as complete before it is integrated.
+`web/design/README.md` SHALL document directory entry points, token categories, component/selector ownership, plain-text Email versus browser preview/image-panel presentation, layout/motion policies, branding/artwork, generated outputs and regeneration commands, permitted runtime exceptions and verification commands. Root project documentation SHALL link to this guide. Documentation SHALL reflect implemented sources, not describe a migration as complete before it is integrated.
 
 #### Scenario: Find the right design source
-- **WHEN** a maintainer wants to restyle a mode selector, primary start action, zoom caption or email card presentation
+- **WHEN** a maintainer wants to restyle a mode selector, primary start action, zoom caption or browser Email image-panel presentation
 - **THEN** the guide identifies the relevant central source and how it is consumed
 - **AND** it explains how to verify responsive, accessibility, offline and email consequences
 
@@ -39,21 +39,21 @@ Application code MAY calculate measured widths, card indices/counts and resultin
 #### Scenario: Introduce a stray presentation literal
 - **WHEN** a change adds an authored browser inline color, font, margin, motion timing or other design definition outside the central source
 - **THEN** an automated ownership check fails and identifies the offending source
-- **AND** legitimate documented runtime data and centrally sourced generated email output continue to pass
+- **AND** legitimate documented runtime data continue to pass
 
-### Requirement: Email presentation SHALL be centrally authored and independently portable
+### Requirement: Browser Email-preview and image-panel presentation SHALL be centrally authored
 
-Single-reading and archive email styles SHALL be authored in the central design directory. Generated email HTML SHALL continue to contain concrete inline styling and SHALL NOT require the application stylesheet, CSS custom-property support or an external stylesheet request. Intentional browser/email visual differences SHALL be documented. Centralization SHALL preserve escaping, prepared-preview equality, card order and existing share/export schemas.
+Single-reading and archive browser Email-preview and separate native image-panel styles SHALL be authored in central browser CSS. Email SHALL remain plain text under the approved `plain-text-email-sharing` contract; centralization SHALL NOT restore styled HTML/EML output or require a standalone email style module. The plain-text versus browser-presentation boundary SHALL be documented. Centralization SHALL preserve escaping, prepared subject/body equality, full selectable text, safe native image access, reading/card order and existing Text/JSON/Message schemas.
 
-#### Scenario: Open exported email independently
-- **WHEN** an exported single-reading or archive email is opened without the application or network access
-- **THEN** its presentation remains self-contained using centrally sourced concrete inline styles
-- **AND** its content, ordered cards and interpretation match the prepared email preview
+#### Scenario: Inspect prepared text email independently of images
+- **WHEN** a user prepares single-reading or selected-archive Email without loading images
+- **THEN** its full plain-text content matches the prepared preview
+- **AND** browser styling remains separate from the mailto draft body
 
 #### Scenario: Adjust email presentation
-- **WHEN** a maintainer changes an email visual definition
-- **THEN** that change is made in the central design source rather than duplicated in application templates
-- **AND** tests continue to verify portable output for both single and archive emails
+- **WHEN** a maintainer changes a browser Email-preview or native image-panel visual definition
+- **THEN** that change is made in central browser CSS rather than duplicated in application templates
+- **AND** tests continue to verify text/preview equality and ordered native image associations for single and archive sharing
 
 ### Requirement: Branding and platform outputs SHALL not duplicate authored sources
 

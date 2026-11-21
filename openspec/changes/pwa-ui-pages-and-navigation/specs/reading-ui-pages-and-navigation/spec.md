@@ -12,15 +12,16 @@ Settings SHALL expose default deck/count, per-deck cache status, clear-cache and
 - **THEN** the defaults are saved for future New Reading sessions
 
 ### Requirement: Share actions SHALL apply deterministic capability fallbacks
-Share preparation SHALL use actual platform capabilities rather than an online-only gate. Native message/file sharing SHALL be used where supported. If message sharing is unavailable, guidance and file export SHALL remain available. Email SHALL be a self-contained HTML email draft with text alternative and inline images where available, shared as an EML file where supported or downloaded with email-app guidance otherwise. Cancelling native share SHALL preserve state without an error condition. These behaviors SHALL be verified on iOS Safari, Android Chrome and a desktop browser before this historical PWA change is archived.
+Share preparation SHALL use actual platform capabilities rather than an online-only gate. Native message/file sharing SHALL be used where supported. If message sharing is unavailable, guidance and file export SHALL remain available. Email SHALL use an ordinary mailto link containing the complete prepared subject and plain-text body for an editable, unsent draft, independent of navigator.share/canShare or image preparation. Email SHALL NOT generate/download EML, send mail automatically or require backend/OAuth integration. Mail-handler availability SHALL NOT be claimed detectable; no unsupported-device or successful-send claim SHALL be made. Full text SHALL remain manually selectable with guidance for missing handlers and client URI limits. Subject CR/LF SHALL be made header-safe and query values SHALL be escaped without truncating the body. Email activation SHALL preserve the sheet and archive selection. Optional separate native image access SHALL preserve full-source reading/card associations and order for exactly selected readings, reject unsafe URL protocols, escape labels and explain variable native copy/paste support with save-and-attach fallback; it SHALL NOT use programmatic clipboard permissions or imply images are included in Email. Cancelling native share SHALL preserve state without an error condition. These behaviors SHALL be verified on iOS Safari, Android Chrome and a desktop browser before this historical PWA change is archived.
 
 #### Scenario: Native message sharing unavailable
 - **WHEN** the platform lacks a suitable native share capability
 - **THEN** the application explains the limitation and leaves Text/JSON export available
 
 #### Scenario: Native email-file sharing unavailable
-- **WHEN** the platform cannot share the prepared email file natively
-- **THEN** the EML is downloaded with guidance to open it in an email app
+- **WHEN** the platform cannot share files natively
+- **THEN** text Email remains available through a real mailto link without EML download
+- **AND** selectable full text remains available if the configured handler cannot use the link
 
 #### Scenario: User cancels sharing
 - **WHEN** the user cancels the native share sheet
