@@ -1,6 +1,9 @@
 # Card Reader PWA
 
-A local-first card reading web app built with Go + vanilla JS.
+A local-first static card reading PWA built with HTML, CSS and vanilla JavaScript. Go is an optional local hosting convenience, not a production requirement.
+
+Presentation sources and editing recipes: [Design source guide](web/design/README.md).
+Use `npm run design:generate` after brand/artwork edits and `npm run design:check` for read-only ownership, output drift and transitive offline-resource checks.
 
 Features:
 - Question + deck + card count reading flow
@@ -11,12 +14,17 @@ Features:
 
 ## Requirements
 
-- Go `1.23+`
 - A modern browser (Chrome, Safari, Edge, Firefox)
+- Static HTTPS hosting at a domain root for deployment (localhost HTTP for development)
+- Node.js for developer catalog generation/checks and tests only; not needed on the host
+- Go `1.23+` only if using the optional Go server or running Go tests
 
 ## Run Locally
 
-From the project root:
+For a static-only local server, run `npm run serve:static` and open `http://127.0.0.1:8080`.
+There is no application API in this mode. After changing decks, run the catalog commands below.
+
+Alternatively, from the project root use the optional Go server:
 
 ```bash
 go run ./cmd/server
@@ -49,7 +57,7 @@ https://localhost:8334
 ```
 
 Notes:
-- The script preserves the app shell routing and `/api/decks` endpoint.
+- The script preserves app-shell routing and serves the same static deck catalog; it has no discovery API.
 - On first run it generates a self-signed certificate in `.local-https/`.
 - Your browser will warn that the certificate is not trusted unless you trust it locally or replace it with your own certificate.
 - To use your own certificate:
@@ -70,9 +78,45 @@ Run it:
 ADDR=:8080 ./card-reader
 ```
 
-## Deploy on a Server
+## Deploy as Static Files (Recommended)
 
-For production, run the Go server behind a reverse proxy and HTTPS.
+Run `npm run decks:check`, then upload **the contents of `web/`**, including `decks/catalog.json` and every deck image, to the document root of an HTTPS site. No Go, Node, Python, database or application API is needed on the host. Publish catalog and assets together, preferably as an atomic release.
+
+The app uses root-relative URLs: host it at `https://cards.example.com/`, not `/cards/` or `file://`. The host must serve `index.html` for extensionless app routes such as `/new`, `/practice`, `/draw`, `/history`, `/settings`, `/browse` and `/reading/:id`. Missing scripts, JSON, images and other assets must remain real 404s, not HTML responses. Use correct MIME types, permit the root-scoped service worker and revalidate `sw.js`, the catalog and shell assets rather than caching them indefinitely as immutable. HTTPS is required for offline/PWA support; local HTTP is an exception.
+
+Example Nginx routing (inside a server configured with your HTTPS certificate):
+
+```nginx
+root /srv/card-reader; # contents of web/, not the repository
+index index.html;
+include mime.types;
+
+location = /api { return 404; }
+location /api/ { return 404; } # no app API needed
+location /decks/ { try_files $uri =404; }
+location /icons/ { try_files $uri =404; }
+location = /sw.js { add_header Cache-Control "no-cache"; }
+location = /decks/catalog.json { add_header Cache-Control "no-cache"; }
+location ~ \\.[^/]+$ { try_files $uri =404; }
+location / { try_files $uri /index.html; }
+```
+
+Use your host's equivalent rewrite rules. For Apache, enable rewriting and configure the equivalent extensionless-route fallback; a plain file upload alone cannot configure arbitrary host routing. Saved readings remain in each browser's local storage. Deploying to a different origin does not transfer that data. Initial installation/caching still requires connectivity, and external message/email delivery remains platform-dependent.
+
+## Add or Update Decks (Developers)
+
+Deck addition is a developer/deployment task, not an in-app upload feature:
+
+1. Add `web/decks/<deck-id>/`, with `<deck-id>.json`, `cardback.jpg` and every referenced card image. Use lowercase kebab-case IDs and safe filenames without path traversal, query strings or URL encoding. Card files are in the deck directory, not remote URLs.
+2. The manifest can be an array of cards or an object with `menuName`, optional description/license/attribution/url and a `cards` array. Each card needs `filename`; `index` and `name` are optional.
+3. Run `npm run decks:generate` to publish the sorted static catalog and `npm run decks:check` to verify catalog freshness and actual referenced files. The check is read-only and exits nonzero for missing/unsafe files, incomplete deck directories or stale output. Node is needed here only.
+4. Deploy the updated catalog **and** deck assets together. Reload online to load the published list. Adding a directory without regenerating/deploying the catalog will not publish it. Removing a deck likewise requires regeneration; saved readings are not deleted.
+
+`web/decks/catalog.json` is the browser's authoritative deck list. There is no runtime directory scan or hardcoded bundled-deck fallback. Invalid/unavailable updates retain the last valid cached catalog, including custom decks; valid empty catalogs remain empty. Legacy cached discovery is migrated locally without making an API request.
+
+## Optional Go Server Deployment
+
+Static hosting above is sufficient. If you prefer the existing Go server, it can still run behind a reverse proxy and HTTPS:
 
 ### 1. Copy project to server
 
@@ -170,6 +214,12 @@ reading while online to cache a deck again. Reload online to pick up manifest
 changes; cached images are revalidated in the background. Incomplete updates
 retain the previous usable offline manifest.
 
+## Continue a Saved Reading
+
+Use **Save Reading** even if the interpretation is empty or unfinished. Later, open the reading from History and choose **Edit interpretation**. Only the interpretation can change; the question, deck and cards stay fixed. Use **Save changes** to update that same reading, or **Cancel** to leave the saved version unchanged. Changed input prompts before it is discarded on navigation.
+
+The original creation date is retained. Each successfully saved change adds an edit date/time shown with the reading and in exports. Saving unchanged text adds no timestamp; failed saves retain the editor for retry. There is no revision rollback. Older saved readings remain compatible, and local editing works offline.
+
 ## Share Previews
 
 The share sheet offers Message, Email, Text, and HTML previews. Each preview uses
@@ -193,14 +243,15 @@ narrow screens scroll the card row without widening the page. Date/deck/card-cou
 metadata and archive export timestamp remain discreetly visible. Unavailable images
 retain their card slots and notices. Saved History and its JSON storage schema are unchanged.
 The USER-approved [`polished-html-layout`](openspec/changes/archive/2026-11-21-polished-html-layout/proposal.md)
-change replaces only the old flat HTML Text-dump template. Portable styles currently
-live in `web/app-share.js`; their future `card-reader-codex-t2o.9` centralization is
-still planned, not implemented.
+change replaces only the old flat HTML Text-dump template. Portable styles now
+live in `web/design/portable.js` and are embedded verbatim by `web/app-share.js`.
+Centralization is implemented in this working tree; integrated browser acceptance
+and independent review remain required.
 
 This follows the canonical sharing requirements promoted by the USER-approved
 [`plain-text-email-sharing`](openspec/changes/archive/2026-11-21-plain-text-email-sharing/proposal.md)
-change. Historical HTML-email/EML requirements are superseded; design centralization
-remains planned. Physical mail-handler and image-paste verification remains open.
+change. Historical HTML-email/EML requirements are superseded.
+Physical mail-handler and image-paste verification remains open.
 The subsequent [`html-file-sharing`](openspec/changes/archive/2026-11-21-html-file-sharing/proposal.md)
 change promotes the standalone HTML-file option and matching **Send as email** control;
 HTML files are separate from the plain-text email draft.
