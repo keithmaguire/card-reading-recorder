@@ -37,14 +37,14 @@ await withBrowserFixture(async (browser, { origin, decks, stopServer }) => {
 
   await browser.wait('Boolean(navigator.serviceWorker.controller)', 'real service-worker control after installation');
   equal(await observe('new URL(navigator.serviceWorker.controller.scriptURL).pathname'), '/sw.js', 'Actual worker controls page');
-  const assets = [...shell, '/api/decks', ...decks.flatMap((deck) => [
+  const assets = [...shell, '/decks/catalog.json', ...decks.flatMap((deck) => [
     `/decks/${deck.id}/${deck.id}.json`, `/decks/${deck.id}/cardback.jpg`, ...deck.cards.map((card) => card.imagePath),
   ])];
   await browser.wait(`(async () => {
     const paths = ${JSON.stringify(assets)};
     return (await Promise.all(paths.map(async path => (await caches.match(path))?.ok === true))).every(Boolean);
   })()`, 'genuine shell, discovery and both complete eight-card fixture deck caches');
-  equal(await observe(`(async () => (await (await caches.match('/api/decks')).json()).map(deck => deck.id).sort())()`),
+  equal(await observe(`(async () => (await (await caches.match('/decks/catalog.json')).json()).map(deck => deck.id).sort())()`),
     decks.map((deck) => deck.id).sort(), 'Cached discovery is exactly both private decks');
   for (const deck of decks) {
     equal(await observe(`(async () => (await (await caches.match('/decks/${deck.id}/${deck.id}.json')).json()).cards.map(card => ({id:card.index,filename:card.filename})))()`),

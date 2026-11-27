@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { verticalBoundsVisible } from './input-visibility.mjs';
 import { withBrowserFixture } from './browser-fixture.mjs';
 
 // Read-only, armed before Start. Capture insertion and the first queued frame,
@@ -66,7 +67,7 @@ await withBrowserFixture(async browser => {
       const hit = document.elementFromPoint(x, y);
       return { usable: e.matches(${JSON.stringify(selector)}) && e.isConnected && !e.disabled && r.width > 0 && r.height > 0
         && r.left >= 0 && r.right <= innerWidth
-        && (editable ? bottom - top >= readableHeight : r.top >= 0 && r.bottom <= innerHeight)
+        && (editable ? bottom - top >= readableHeight : (${verticalBoundsVisible.toString()})(r.top, r.bottom, innerHeight))
         && e.contains(hit), active: e.tagName + '#' + e.id,
         bounds: { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
         viewport: { width: innerWidth, height: innerHeight }, editable, visibleHeight: Math.max(0, bottom - top),

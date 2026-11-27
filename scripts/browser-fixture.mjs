@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { withCleanup } from '../web/reading-setup-cleanup.mjs';
+import { generateCatalog } from './deck-catalog.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -87,7 +88,7 @@ async function createFixture(directory) {
   for (const entry of await readdir(join(root, 'web'), { withFileTypes: true })) {
     if (entry.isFile() && !entry.name.includes('.test.')) {
       await cp(join(root, 'web', entry.name), join(web, entry.name));
-    } else if (entry.name === 'icons') {
+    } else if (entry.name === 'icons' || entry.name === 'design') {
       await cp(join(root, 'web', entry.name), join(web, entry.name), { recursive: true });
     }
   }
@@ -102,6 +103,7 @@ async function createFixture(directory) {
     await writeFile(join(destination, 'cardback.jpg'), png([35, 40, 85]));
     for (const card of deck.cards) await writeFile(join(destination, card.filename), png(card.color));
   }
+  await generateCatalog({ deckRoot: join(web, 'decks') });
 }
 
 /** Minimal dependency-free CDP client. evaluate is for DOM observations/instrumentation only. */
@@ -318,7 +320,7 @@ export function waitForBuild(build, { timeout = 60000, stopProcess = stopOwnedPr
 }
 
 /** Build and serve only a private /tmp runtime; always dispose owned processes/profile/files. */
-export async function withBrowserFixture(journey) {
+export async function withBrowserFixture(journey, { staticOnly = false } = {}) {
   const directory = await mkdtemp('/tmp/card-reader-chrome-');
   const owned = { directory, logs: '' };
   const launch = (command, args, options = {}) => {
@@ -330,16 +332,20 @@ export async function withBrowserFixture(journey) {
   };
   return withFixtureCleanup(async () => {
     await createFixture(directory);
-    const build = launch('go', ['build', '-p', '1', '-o', join(directory, 'server'), './cmd/server'], {
-      cwd: root, env: { ...process.env, GOMAXPROCS: '2' },
-    });
-    await waitForBuild(build);
+    if (!staticOnly) {
+      const build = launch('go', ['build', '-p', '1', '-o', join(directory, 'server'), './cmd/server'], {
+        cwd: root, env: { ...process.env, GOMAXPROCS: '2' },
+      });
+      await waitForBuild(build);
+    }
     const port = await freePort();
     const origin = `http://127.0.0.1:${port}`;
-    owned.server = launch(join(directory, 'server'), [], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}` } });
+    owned.server = staticOnly
+      ? launch(process.execPath, [join(root, 'scripts/serve-static.mjs')], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}` } })
+      : launch(join(directory, 'server'), [], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}` } });
     owned.stopServer = createOwnedServerStop(owned.server);
     await waitFor(async () => {
-      try { return (await fetch(`${origin}/api/decks`, { signal: AbortSignal.timeout(500) })).ok; } catch { return false; }
+      try { return (await fetch(`${origin}/decks/catalog.json`, { signal: AbortSignal.timeout(500) })).ok; } catch { return false; }
     }, 'fixture server');
     const profile = join(directory, 'chrome-profile');
     owned.chrome = launch('/usr/bin/google-chrome', [
@@ -353,6 +359,12 @@ export async function withBrowserFixture(journey) {
     }, 'Chrome debugging port');
     const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
     owned.browser = await Browser.connect(targets.find((target) => target.type === 'page').webSocketDebuggerUrl);
+    owned.browser.requestedUrls = [];
+    owned.browser.socket.addEventListener('message', ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.method === 'Network.requestWillBeSent') owned.browser.requestedUrls.push(message.params.request.url);
+    });
+    await owned.browser.send('Network.enable');
     await owned.browser.send('Page.navigate', { url: origin });
     await owned.browser.wait('Boolean(document.querySelector("#tile-new"))', 'application bootstrap');
     await journey(owned.browser, { origin, decks: fixtureDecks, stopServer: owned.stopServer, fixtureDirectory: directory });

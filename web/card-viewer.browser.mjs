@@ -31,11 +31,12 @@ async function stopChrome() {
 
 try {
   const [css, source] = await Promise.all([
-    readFile(new URL("./styles.css", import.meta.url), "utf8"),
+    readFile(new URL("./design/styles.css", import.meta.url), "utf8"),
     readFile(new URL("./app.js", import.meta.url), "utf8"),
   ]);
   const renderer = source.slice(source.indexOf("function renderCardViewerOverlay("), source.indexOf("function openSharedViewer("));
   const render = new Function("escapeHtml", `${renderer}; return renderCardViewerOverlay;`)(escapeHtml);
+  const dialogSource = (await readFile(new URL('./dialog-lifecycle.js', import.meta.url), 'utf8')).replace(/^export /gm, '');
   const handlers = source.slice(source.indexOf("function bindCardViewerOverlay("), source.indexOf("function renderReading("));
   let port;
   for (let i = 0; i < 100; i++) {
@@ -156,11 +157,15 @@ try {
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         })()`);
         await evaluate(`
+          window.disposeViewerDialog?.({ restore: false });
+          window.disposeViewerDialog = null;
+          window.restoreViewerFocus = null;
+          (() => { ${dialogSource}; window.activateDialog = activateDialog; })();
           window.removeEventListener('keydown', window.viewerKeydown);
           window.appState = { viewer: { kind: 'browse', index: 0 } };
           window.viewerEvents = { shifts: 0, closes: 0, flips: 0, trustedTouches: 0, cancelledTouches: 0 };
           window.shiftSharedViewer = delta => { appState.viewer.index = (appState.viewer.index + delta + 3) % 3; viewerEvents.shifts++; };
-          window.closeSharedViewer = () => { appState.viewer.kind = null; viewerEvents.closes++; };
+          window.closeSharedViewer = () => { window.disposeViewerDialog?.(); appState.viewer.kind = null; viewerEvents.closes++; };
           ${handlers}
           window.viewerKeydown = handleGlobalKeydown;
           window.addEventListener('keydown', window.viewerKeydown);

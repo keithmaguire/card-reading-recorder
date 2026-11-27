@@ -90,7 +90,7 @@ try {
           validLabels: selected.flatMap(r => r.cards.filter(c => c.id !== 'corrupt').map(c => `${c.position}. ${c.name}`)),
           badLabels: selected.flatMap(r => r.cards.filter(c => c.id === 'corrupt').map(c => `${c.position}. ${c.name}`)),
           headings: selected.map(r => r.question),
-          metadata: selected.map(r => `${r.createdAt} · ${r.deckLabel}`), title: payload.shareTitle });
+          metadata: selected.map(r => `Created: ${r.createdAt} · ${r.deckLabel}`), title: payload.shareTitle });
       }
     }
     // Stop only after every actual app download has completed. Fixture owns cleanup.
