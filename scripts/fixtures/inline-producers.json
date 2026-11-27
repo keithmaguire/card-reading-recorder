@@ -1,0 +1,20 @@
+[
+  {
+    "path": "app.js",
+    "producer": "animateCardsEntrance",
+    "source": "function animateCardsEntrance() {\n  if (window.matchMedia(\"(prefers-reduced-motion: reduce)\").matches) return;\n  document.querySelectorAll(\".card-slot\").forEach((el, i) => {\n    el.classList.add(\"entering\");\n    el.style.setProperty(\"--entrance-index\", String(i));\n  });\n}",
+    "fileSha256": "ac82598da50838ecb127e13a568214beec741ea48fd227ee9ba28362f12fc065"
+  },
+  {
+    "path": "app.js",
+    "producer": "applyResponsiveStripLayout",
+    "source": "function applyResponsiveStripLayout(container, itemSelector, options) {\n  if (!container) return;\n  const items = Array.from(container.querySelectorAll(itemSelector));\n  if (items.length === 0) return;\n\n  const layout = computeFittedStripLayout({\n    containerWidth: container.clientWidth,\n    itemCount: items.length,\n    maxItemWidth: options.maxItemWidth,\n    minItemWidth: options.minItemWidth,\n    maxOverlapRatio: options.maxOverlapRatio,\n    maxGap: options.maxGap,\n  });\n\n  container.style.setProperty(options.widthVar, `${layout.itemWidth}px`);\n  container.style.setProperty(options.overlapVar, `${layout.overlap}px`);\n  container.style.setProperty(options.gapVar, `${layout.gap}px`);\n}",
+    "fileSha256": "ac82598da50838ecb127e13a568214beec741ea48fd227ee9ba28362f12fc065"
+  },
+  {
+    "path": "app-ui.js",
+    "producer": "renderCardGrid",
+    "source": "export function renderCardGrid(cards, options = {}) {\n  const {\n    deckCardback = \"\",\n    revealedMap = {},\n    forceFaceUp = false,\n    interactiveAttribute = \"\",\n    gridClass = \"\",\n    emptyLabel = \"No cards\",\n    interactiveFaceUp = false,\n    showFaceDownInstruction = true,\n  } = options;\n\n  const count = Math.max(cards.length, 1);\n  const slots = cards.length > 0\n    ? cards.map((card, idx) => renderCardSlot({\n      card,\n      deckCardback,\n      isRevealed: forceFaceUp || Boolean(revealedMap[idx]),\n      interactiveAttribute: interactiveAttribute ? `${interactiveAttribute}=\"${idx}\"` : \"\",\n      asButton: interactiveFaceUp || !forceFaceUp,\n      showFaceDownInstruction,\n    })).join(\"\")\n    : `<div class=\"card-slot card-slot--empty\"><div class=\"card-slot-empty\">${escapeHtml(emptyLabel)}</div></div>`;\n\n  return `<div class=\"cards ${escapeHtml(gridClass)}\" style=\"--draw-card-count:${count}\">${slots}</div>`.trim();\n}",
+    "fileSha256": "1832e7ffc9ed7aaf2f58d147a467344333cdaa276d61770ab5da44edfe6b0b86"
+  }
+]

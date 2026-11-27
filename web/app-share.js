@@ -1,4 +1,5 @@
 import { escapeHtml } from "./app-core.js";
+import { portableStyles } from "./design/portable.js";
 
 // Restrict inline Message previews to inert raster images, not SVG or arbitrary URLs.
 function safeImageDataUrl(value) {
@@ -63,31 +64,12 @@ export function createShareContent(payload, options = {}) {
             ? `<img src="${escapeHtmlFile(image)}" alt="${escapeHtmlFile(label)}">`
             : '<p class="missing">Image unavailable — not included in this file.</p>'}</div><figcaption>${escapeHtmlFile(label)}</figcaption></figure>`;
         }));
-        return `<article class="reading"><header><h1>${escapeHtmlFile(reading.question || "(untitled)")}</h1><p class="metadata"><span class="reading-date">${escapeHtmlFile(reading.createdAt || "")}</span> · <span class="reading-deck">${escapeHtmlFile(reading.deckLabel || reading.deckId || "")}</span> · <span class="card-count">${escapeHtmlFile(reading.cardCount ?? cards.length)} cards</span></p></header><div class="cards" role="group" aria-label="Cards in reading order" tabindex="0">${cards.join("") || '<p>No cards in this reading.</p>'}</div><section class="interpretation"><h2>Reading</h2>${reading.interpretation
+        return `<article class="reading"><header><h1>${escapeHtmlFile(reading.question || "(untitled)")}</h1><p class="metadata"><span class="reading-date">Created: ${escapeHtmlFile(reading.createdAt || "")}</span> · <span class="reading-deck">${escapeHtmlFile(reading.deckLabel || reading.deckId || "")}</span> · <span class="card-count">${escapeHtmlFile(reading.cardCount ?? cards.length)} cards</span></p></header><div class="cards" role="group" aria-label="Cards in reading order" tabindex="0">${cards.join("") || '<p>No cards in this reading.</p>'}</div>${(reading.editTimestamps || []).map(date => `<p class="metadata">Edited: ${escapeHtmlFile(date)}</p>`).join("")}<section class="interpretation"><h2>Reading</h2>${reading.interpretation
           ? `<div class="reading-body">${escapeHtmlFile(reading.interpretation)}</div>`
           : '<p class="empty-reading">No reading text available.</p>'}</section></article>`;
       }));
       return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${escapeHtmlFile(payload.shareTitle || "Reading")}</title><style>
-*{box-sizing:border-box}
-html{color:#302b26;background:#f7f3eb}
-body{font:1rem/1.75 system-ui,sans-serif;margin:0 auto;padding:clamp(1rem,4vw,3rem);max-width:76rem;overflow-wrap:anywhere}
-.reading{min-width:0;padding:1rem 0 3rem}
-.reading+ .reading{border-top:1px solid #cfc3b2;padding-top:3rem}
-header,.interpretation{max-width:46rem;margin-inline:auto}
-h1{font:600 clamp(1.8rem,4vw,2.8rem)/1.2 Georgia,serif;margin:0 0 1rem;color:#342b24}
-.metadata,.export-metadata{font-size:.85rem;color:#706457}
-.cards{display:flex;flex-wrap:nowrap;gap:clamp(.65rem,1.5vw,1.2rem);overflow-x:auto;max-width:100%;padding:1.25rem 0;margin:1rem 0 2rem;align-items:flex-start}
-figure{flex:1 0 6.75rem;min-width:6.75rem;max-width:10rem;margin:0;text-align:center}
-.card-face{height:clamp(10rem,20vw,15rem);display:flex;align-items:center;justify-content:center;background:#eee7db;border:1px solid #d8cdbd;border-radius:.4rem;padding:.3rem}
-img{display:block;width:100%;height:100%;object-fit:contain}
-figcaption{font-size:.85rem;line-height:1.45;margin-top:.75rem}
-.missing{font-size:.8rem;line-height:1.5;color:#706457;margin:.3rem}
-.cards:focus-visible{outline:2px solid #8b6845;outline-offset:3px}
-@media(min-width:60rem){.cards{justify-content:center}}
-h2{font:600 1.15rem/1.4 Georgia,serif;color:#805d3d;border-bottom:1px solid #d8cdbd;padding-bottom:.6rem;margin:0 0 1.25rem}
-.reading-body{white-space:pre-wrap}
-.export-metadata{border-top:1px solid #cfc3b2;padding-top:1rem}
-@media print{html{background:white;color:#111}body{max-width:none;padding:0;font-size:10pt}.cards{gap:.4rem;overflow:visible}figure{flex:1 1 0;min-width:0;break-inside:avoid}.card-face{height:9rem}header{break-after:avoid}.export-metadata{color:#444}}
+${portableStyles.slice(1, -1)}
 </style></head><body>${groups.join("")}${exportedAt ? `<footer class="export-metadata">${readings.length} readings · Exported: <span class="export-date">${escapeHtmlFile(exportedAt)}</span></footer>` : ""}</body></html>`;
     })();
   }
@@ -138,7 +120,7 @@ export async function buildSharePreviewMarkup(mode, content) {
   }
   if (mode === "save-html") {
     const html = await content.getHtml();
-    return `<iframe class="share-html-preview" title="HTML file preview" sandbox="" srcdoc="${escapeHtmlFile(html)}"></iframe>`;
+    return `<p class="muted share-preview-note">HTML preview is visual only. Choose Text preview for readable, selectable content. The downloaded HTML remains interactive and scrollable.</p><iframe class="share-html-preview" title="HTML file preview" inert tabindex="-1" aria-hidden="true" sandbox="" srcdoc="${escapeHtmlFile(html)}"></iframe>`;
   }
   return `<pre class="share-preview share-preview-code">${escapeHtml(content.payload.textContent)}</pre>`;
 }

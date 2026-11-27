@@ -57,8 +57,30 @@ test('HTML is independently memoized, ordered, complete, escaped and independent
   assert.doesNotMatch(html, /excluded|<script|<img>|src="(?:https?:|\/)|<link|<script/i);
   assert.match(html, /default-src 'none'; img-src data:/);
   const preview = await buildSharePreviewMarkup('save-html', content);
-  assert.equal(preview, `<iframe class="share-html-preview" title="HTML file preview" sandbox="" srcdoc="${escapeHtml(html)}"></iframe>`);
+  assert.equal(preview, `<p class="muted share-preview-note">HTML preview is visual only. Choose Text preview for readable, selectable content. The downloaded HTML remains interactive and scrollable.</p><iframe class="share-html-preview" title="HTML file preview" inert tabindex="-1" aria-hidden="true" sandbox="" srcdoc="${escapeHtml(html)}"></iframe>`);
+  assert.doesNotMatch(preview, /allow-scripts|allow-same-origin|<script/i);
   assert.equal(loaded.length, 6);
+});
+
+test('single and archive HTML label creation and every edit date distinctly', async () => {
+  const entries = ['one', 'two'].map((id, index) => ({
+    ...reading(id), cards: [], createdAt: `2025-01-0${index + 1}T00:00:00.000Z`,
+    editTimestamps: [`2026-02-0${index + 1}T00:00:00.000Z`, `2026-03-0${index + 1}T00:00:00.000Z`],
+  }));
+  for (const payload of [buildReadingPayload(entries[0]), buildArchivePayload(entries, ['one', 'two'])]) {
+    const html = await createShareContent(payload).getHtml();
+    const articles = html.match(/<article class="reading">[\s\S]*?<\/article>/g);
+    const expected = payload.readings || [payload.reading];
+    assert.equal(articles.length, expected.length);
+    for (const [index, entry] of expected.entries()) {
+      assert.deepEqual(articles[index].match(/<span class="reading-date">[^<]*<\/span>/g),
+        [`<span class="reading-date">Created: ${entry.createdAt}</span>`]);
+      assert.deepEqual(articles[index].match(/<p class="metadata">Edited: [^<]*<\/p>/g),
+        entry.editTimestamps.map(date => `<p class="metadata">Edited: ${date}</p>`));
+      assert.equal((articles[index].match(/Created:/g) || []).length, 1);
+      assert.equal((articles[index].match(/Edited:/g) || []).length, 2);
+    }
+  }
 });
 
 test('missing, rejected and unsafe images retain their card association and visible notices', async () => {
@@ -132,7 +154,7 @@ test('HTML-only serialization preserves raw CR, CRLF, LF and significant Unicode
   assert.ok(html.includes(`<figcaption>${escaped}. ${escaped}</figcaption>`));
   assert.ok(html.includes(`<span class="card-count">${escaped} cards</span>`));
   assert.ok(html.includes(`<span class="export-date">${escaped}</span>`));
-  assert.ok(html.includes(`<span class="reading-date">${escaped}</span>`));
+  assert.ok(html.includes(`<span class="reading-date">Created: ${escaped}</span>`));
   assert.ok(html.includes(`<span class="reading-deck">${escaped}</span>`));
   assert.equal(content.getEmail().text, raw);
   assert.equal((await content.getMessage()).text, raw);
@@ -178,7 +200,7 @@ test('empty interpretation gets a clean message, whitespace-only interpretation 
 });
 
 test('email anchor shares all base button selectors instead of approximate styling', () => {
-  const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('./design/styles.css', import.meta.url), 'utf8');
   for (const selector of ['button,\n.share-email-link', 'button:hover,\n.share-email-link:hover', 'button:focus-visible,\n.share-email-link:focus-visible', 'button:disabled,\n.share-email-link[aria-disabled="true"]']) assert.ok(css.includes(selector));
   const layout = css.match(/\n\}\n\n\.share-email-link \{([^}]+)\}/)[1];
   assert.doesNotMatch(layout, /font|border|padding|radius|color|shadow|background/);

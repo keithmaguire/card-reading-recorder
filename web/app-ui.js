@@ -1,4 +1,5 @@
 import { escapeHtml } from "./app-core.js";
+import { defaultOverlapRatio } from "./design/layout.js";
 
 export function computeFittedStripLayout(params = {}) {
   const {
@@ -6,7 +7,7 @@ export function computeFittedStripLayout(params = {}) {
     itemCount = 0,
     maxItemWidth = 0,
     minItemWidth = 0,
-    maxOverlapRatio = 0.25,
+    maxOverlapRatio = defaultOverlapRatio,
     maxGap = 0,
   } = params;
 
