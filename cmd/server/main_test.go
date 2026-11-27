@@ -1,10 +1,11 @@
 package main
 
 import (
-	"encoding/json"
+	"mime"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -16,19 +17,19 @@ func TestShouldServeAppShell(t *testing.T) {
 		want bool
 	}{
 		{path: "/", want: true},
-		{path: "/history", want: true},
+		{path: "/practice", want: true},
 		{path: "/reading/r-123", want: true},
 		{path: "/styles.css", want: false},
 		{path: "/app.js", want: false},
-		{path: "/decks/demo/cardback.jpg", want: false},
-		{path: "/icons/icon-192.svg", want: false},
+		{path: "/decks/catalog.json", want: false},
+		{path: "/decks/demo/missing", want: false},
+		{path: "/icons/missing", want: false},
+		{path: "/api", want: false},
 		{path: "/api/decks", want: false},
 	}
 
 	for _, tt := range tests {
-		tt := tt
 		t.Run(tt.path, func(t *testing.T) {
-			t.Parallel()
 			if got := shouldServeAppShell(tt.path); got != tt.want {
 				t.Fatalf("shouldServeAppShell(%q) = %v, want %v", tt.path, got, tt.want)
 			}
@@ -36,77 +37,85 @@ func TestShouldServeAppShell(t *testing.T) {
 	}
 }
 
-func TestServerServesAppShellForSpaRoutes(t *testing.T) {
+func TestServerServesStaticCatalogAndSpaRoutes(t *testing.T) {
 	webDir := t.TempDir()
-	writeFile(t, filepath.Join(webDir, "index.html"), "<!doctype html><title>spa</title>")
+	shell := "<!doctype html><title>private test shell</title>"
+	catalog := `[{"id":"custom","label":"Published label","manifestPath":"/decks/custom/custom.json","basePath":"/decks/custom","cardback":"/decks/custom/cardback.jpg"}]`
+	manifest := `{"cards":[{"filename":"ace.jpg","name":"Ace"}]}`
+	writeFile(t, filepath.Join(webDir, "index.html"), shell)
 	writeFile(t, filepath.Join(webDir, "styles.css"), "body{}")
-
+	writeFile(t, filepath.Join(webDir, "decks/catalog.json"), catalog)
+	writeFile(t, filepath.Join(webDir, "decks/custom/custom.json"), manifest)
+	writeFile(t, filepath.Join(webDir, "decks/custom/cardback.jpg"), "private image fixture")
+	// Unpublished directories must not change the catalog or expose a discovery API.
+	writeFile(t, filepath.Join(webDir, "decks/unpublished/unpublished.json"), manifest)
+	writeFile(t, filepath.Join(webDir, "decks/unpublished/cardback.jpg"), "img")
+	// Even a physical file in the reserved namespace is not an API.
+	writeFile(t, filepath.Join(webDir, "api/decks"), "obsolete discovery")
 	handler := newServerMux(webDir)
 
-	for _, route := range []string{"/", "/history", "/reading/r-1", "/settings"} {
-		req := httptest.NewRequest("GET", route, nil)
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
+	tests := []struct {
+		route string
+		body  string
+		mime  string
+	}{
+		{"/", shell, "text/html"},
+		{"/new", shell, "text/html"},
+		{"/practice", shell, "text/html"},
+		{"/history", shell, "text/html"},
+		{"/reading/r-1?from=history", shell, "text/html"},
+		{"/settings", shell, "text/html"},
+		{"/styles.css", "body{}", "text/css"},
+		{"/decks/catalog.json?refresh=1", catalog, "application/json"},
+		{"/decks/custom/custom.json", manifest, "application/json"},
+		{"/decks/custom/cardback.jpg", "private image fixture", "image/jpeg"},
+	}
+	for _, tt := range tests {
+		for _, method := range []string{"GET", "HEAD"} {
+			t.Run(method+" "+tt.route, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, httptest.NewRequest(method, tt.route, nil))
+				if rec.Code != 200 {
+					t.Fatalf("status = %d, want 200", rec.Code)
+				}
+				mediaType, _, err := mime.ParseMediaType(rec.Header().Get("Content-Type"))
+				if err != nil || mediaType != tt.mime {
+					t.Fatalf("Content-Type = %q, want %s", rec.Header().Get("Content-Type"), tt.mime)
+				}
+				wantBody := tt.body
+				if method == "HEAD" {
+					wantBody = ""
+				}
+				if rec.Body.String() != wantBody {
+					t.Fatalf("body = %q, want %q", rec.Body.String(), wantBody)
+				}
+			})
+		}
+	}
 
-		if rec.Code != 200 {
-			t.Fatalf("GET %s status = %d, want 200", route, rec.Code)
+	for _, route := range []string{"/api", "/api/", "/api/decks", "/api/decks?refresh=1", "/api/unknown", "/missing.css", "/missing.js", "/decks/missing.json", "/decks/custom/missing.jpg", "/decks/custom/missing", "/icons/missing"} {
+		for _, method := range []string{"GET", "HEAD"} {
+			t.Run(method+" "+route, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, httptest.NewRequest(method, route, nil))
+				if rec.Code != 404 || strings.Contains(rec.Body.String(), shell) {
+					t.Fatalf("status = %d, body = %q; want real 404", rec.Code, rec.Body.String())
+				}
+			})
 		}
 	}
 }
 
-func TestServerServesStaticAssetsWithoutFallback(t *testing.T) {
+func TestServerDoesNotInventMissingCatalog(t *testing.T) {
 	webDir := t.TempDir()
-	writeFile(t, filepath.Join(webDir, "index.html"), "<!doctype html><title>spa</title>")
-	writeFile(t, filepath.Join(webDir, "styles.css"), "body { color: red; }")
-
+	writeFile(t, filepath.Join(webDir, "index.html"), "<!doctype html>shell")
 	handler := newServerMux(webDir)
-
-	req := httptest.NewRequest("GET", "/styles.css", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != 200 {
-		t.Fatalf("GET /styles.css status = %d, want 200", rec.Code)
-	}
-
-	missingReq := httptest.NewRequest("GET", "/missing.css", nil)
-	missingRec := httptest.NewRecorder()
-	handler.ServeHTTP(missingRec, missingReq)
-
-	if missingRec.Code != 404 {
-		t.Fatalf("GET /missing.css status = %d, want 404", missingRec.Code)
-	}
-}
-
-func TestDeckDiscoveryEndpoint(t *testing.T) {
-	webDir := t.TempDir()
-	decksDir := filepath.Join(webDir, "decks")
-	writeFile(t, filepath.Join(webDir, "index.html"), "<!doctype html>")
-	writeFile(t, filepath.Join(decksDir, "sample-deck", "sample-deck.json"), `{"cards":[{"filename":"ace.jpg","name":"Ace"}]}`)
-	writeFile(t, filepath.Join(decksDir, "sample-deck", "cardback.jpg"), "img")
-	writeFile(t, filepath.Join(decksDir, "ignored-deck", "ignored-deck.json"), `{"cards":[]}`)
-
-	req := httptest.NewRequest("GET", "/api/decks", nil)
-	rec := httptest.NewRecorder()
-	newServerMux(webDir).ServeHTTP(rec, req)
-
-	if rec.Code != 200 {
-		t.Fatalf("GET /api/decks status = %d, want 200", rec.Code)
-	}
-
-	var got []deckDefinition
-	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
-		t.Fatalf("decode decks: %v", err)
-	}
-
-	if len(got) != 1 {
-		t.Fatalf("discovered %d decks, want 1", len(got))
-	}
-	if got[0].ID != "sample-deck" {
-		t.Fatalf("deck ID = %q, want %q", got[0].ID, "sample-deck")
-	}
-	if got[0].Label != "Sample Deck" {
-		t.Fatalf("deck label = %q, want %q", got[0].Label, "Sample Deck")
+	for _, route := range []string{"/decks/catalog.json", "/api/decks"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", route, nil))
+		if rec.Code != 404 {
+			t.Fatalf("GET %s status = %d, want 404", route, rec.Code)
+		}
 	}
 }
 

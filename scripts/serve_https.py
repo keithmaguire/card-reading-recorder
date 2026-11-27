@@ -1,52 +1,20 @@
 #!/usr/bin/env python3
 
 import argparse
-import json
 import pathlib
+import posixpath
 import ssl
 import subprocess
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-
-
-def discover_decks(deck_root: pathlib.Path) -> list[dict]:
-    decks = []
-    if not deck_root.exists():
-        return decks
-
-    for entry in sorted(deck_root.iterdir()):
-        if not entry.is_dir():
-            continue
-
-        deck_id = entry.name
-        manifest_name = f"{deck_id}.json"
-        manifest_path = entry / manifest_name
-        cardback_path = entry / "cardback.jpg"
-        if not manifest_path.exists() or not cardback_path.exists():
-            continue
-
-        decks.append({
-            "id": deck_id,
-            "label": humanize_deck_label(deck_id),
-            "manifestPath": f"/decks/{deck_id}/{manifest_name}",
-            "basePath": f"/decks/{deck_id}",
-            "cardback": f"/decks/{deck_id}/cardback.jpg",
-        })
-
-    return decks
-
-
-def humanize_deck_label(deck_id: str) -> str:
-    if not deck_id:
-        return "Untitled Deck"
-    return " ".join(part[:1].upper() + part[1:] for part in deck_id.split("-") if part)
+from urllib.parse import unquote, urlsplit
 
 
 def should_serve_app_shell(request_path: str) -> bool:
-    clean_path = "/" + request_path.lstrip("/")
+    clean_path = posixpath.normpath("/" + request_path.lstrip("/"))
     if clean_path == "/":
         return True
-    if clean_path.startswith("/api/"):
+    if clean_path == "/api" or clean_path.startswith("/api/"):
         return False
     if clean_path.startswith("/decks/") or clean_path.startswith("/icons/"):
         return False
@@ -90,25 +58,16 @@ def ensure_dev_certificate(cert_path: pathlib.Path, key_path: pathlib.Path) -> N
 
 
 class AppHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, directory: str, deck_root: pathlib.Path, **kwargs):
-        self.deck_root = deck_root
-        super().__init__(*args, directory=directory, **kwargs)
+    def send_head(self):
+        request_path = posixpath.normpath(unquote(urlsplit(self.path).path))
+        if request_path == "/api" or request_path.startswith("/api/"):
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return None
 
-    def do_GET(self):
-        if self.path == "/api/decks":
-            decks = discover_decks(self.deck_root)
-            body = json.dumps(decks).encode("utf-8")
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-
-        if should_serve_app_shell(self.path):
+        if should_serve_app_shell(request_path):
             self.path = "/index.html"
 
-        return super().do_GET()
+        return super().send_head()
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -129,7 +88,6 @@ def main() -> None:
     args = parse_args()
     repo_root = pathlib.Path(__file__).resolve().parent.parent
     web_dir = (repo_root / args.web_dir).resolve()
-    deck_root = web_dir / "decks"
     cert_path = (repo_root / args.cert).resolve()
     key_path = (repo_root / args.key).resolve()
 
@@ -138,7 +96,6 @@ def main() -> None:
     handler = lambda *handler_args, **handler_kwargs: AppHandler(  # noqa: E731
         *handler_args,
         directory=str(web_dir),
-        deck_root=deck_root,
         **handler_kwargs,
     )
     server = ThreadingHTTPServer((args.host, args.port), handler)

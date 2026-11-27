@@ -1,5 +1,27 @@
 export const DECK_CACHE_NAME = "card-reader-deck-assets-v3";
-export const DECK_DISCOVERY_URL = "/api/decks";
+export const DECK_DISCOVERY_URL = "/decks/catalog.json";
+const LEGACY_DISCOVERY_URL = "/api/decks";
+
+function validDeckDefinitions(definitions) {
+  return Array.isArray(definitions) && definitions.every((deck) =>
+    deck && ["id", "manifestPath", "basePath", "cardback"].every((field) =>
+      typeof deck[field] === "string" && deck[field].trim().length > 0));
+}
+
+async function cachedDefinitions(cache) {
+  for (const key of [DECK_DISCOVERY_URL, LEGACY_DISCOVERY_URL]) {
+    try {
+      const response = await cache.match(key);
+      if (!response?.ok) continue;
+      const definitions = await response.clone().json();
+      if (!validDeckDefinitions(definitions)) continue;
+      return definitions;
+    } catch (_) {
+      // Invalid current data may still have a valid migration fallback.
+    }
+  }
+  return null;
+}
 
 function manifestAssetUrls(definition, manifest) {
   const cards = Array.isArray(manifest) ? manifest : manifest?.cards;
@@ -18,7 +40,7 @@ function manifestAssetUrls(definition, manifest) {
 
 export async function cacheDeckForOffline(deck, definitions, cacheStorage = globalThis.caches, fetcher = globalThis.fetch) {
   const definition = definitions.find((def) => def.id === deck.id && def.manifestPath === deck.manifestPath);
-  if (!deck.manifestPath || !definition?.basePath) {
+  if (!deck.manifestPath || !definition?.basePath || !validDeckDefinitions(definitions)) {
     throw new Error("Deck metadata is unavailable for offline use.");
   }
   const cache = await cacheStorage.open(DECK_CACHE_NAME);
@@ -31,9 +53,19 @@ export async function cacheDeckForOffline(deck, definitions, cacheStorage = glob
   await cache.addAll(urls.filter((url) => url !== definition.manifestPath)
     .map((url) => new Request(new URL(url, origin), { cache: "reload" })));
   await cache.put(definition.manifestPath, response);
-  await cache.put(DECK_DISCOVERY_URL, new Response(JSON.stringify(definitions), {
-    headers: { "Content-Type": "application/json" },
-  }));
+  // Never publish page memory or a cached fallback as the current catalog.
+  // The worker treats catalog reloads as network-only, so a controlled page
+  // cannot accidentally republish its last-good/legacy response as fresh data.
+  if (await cachedDefinitions(cache) === null) {
+    try {
+      const discovery = await fetcher(DECK_DISCOVERY_URL, { cache: "reload" });
+      if (discovery.ok && validDeckDefinitions(await discovery.clone().json())) {
+        await cache.put(DECK_DISCOVERY_URL, discovery);
+      }
+    } catch (_) {
+      // Assets remain repaired; without discovery they cannot claim readiness.
+    }
+  }
 }
 
 export async function findCachedDeckIds(decks, cacheStorage = globalThis.caches) {
@@ -41,10 +73,7 @@ export async function findCachedDeckIds(decks, cacheStorage = globalThis.caches)
   if (!cacheStorage) return result;
   try {
     const cache = await cacheStorage.open(DECK_CACHE_NAME);
-    const discovery = await cache.match(DECK_DISCOVERY_URL);
-    if (!discovery?.ok) return result;
-    const definitions = await discovery.json();
-    if (!Array.isArray(definitions)) return result;
+    const definitions = await cachedDefinitions(cache) || [];
     await Promise.all(decks.map(async (deck) => {
       try {
         const definition = definitions.find((def) => def.id === deck.id && def.manifestPath === deck.manifestPath);

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "cbd-tarot",
+    "label": "Cbd Tarot",
+    "manifestPath": "/decks/cbd-tarot/cbd-tarot.json",
+    "basePath": "/decks/cbd-tarot",
+    "cardback": "/decks/cbd-tarot/cardback.jpg"
+  },
+  {
+    "id": "rw-tarot",
+    "label": "Rw Tarot",
+    "manifestPath": "/decks/rw-tarot/rw-tarot.json",
+    "basePath": "/decks/rw-tarot",
+    "cardback": "/decks/rw-tarot/cardback.jpg"
+  }
+]
