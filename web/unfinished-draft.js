@@ -1,0 +1,68 @@
+// Deliberately separate from saved-history schemas and runtime authority.
+export function draftSnapshot(draft, origin, stage) {
+  const { question, deckId, cardCount, selectionMode, chosenCardIds,
+    gallerySearch, interpretationText, interpretationDirty } = draft;
+  return { version: 1, origin, stage, question, deckId, cardCount, selectionMode,
+    chosenCardIds: [...chosenCardIds], gallerySearch, interpretationText, interpretationDirty,
+    drawnCards: stage === 'setup' ? [] : draft.drawnCards.map(({ id, name, filename, imagePath, position }) =>
+      ({ id, name, filename, imagePath, position })), revealed: stage === 'setup' ? {} : { ...draft.revealed } };
+}
+
+export function validateDraft(value, decks) {
+  const object = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const text = (v) => typeof v === 'string' && v.length <= 100000;
+  if (!object(value) || value.version !== 1 || !['ordinary', 'practice'].includes(value.origin)
+    || !['setup', 'draw'].includes(value.stage) || !text(value.question) || !text(value.deckId)
+    || !Number.isInteger(value.cardCount) || value.cardCount < 1 || value.cardCount > 7
+    || !['random', 'choose'].includes(value.selectionMode) || !text(value.gallerySearch)
+    || !text(value.interpretationText) || typeof value.interpretationDirty !== 'boolean'
+    || !Array.isArray(value.chosenCardIds) || value.chosenCardIds.length > 7
+    || !value.chosenCardIds.every(text) || new Set(value.chosenCardIds).size !== value.chosenCardIds.length
+    || !Array.isArray(value.drawnCards) || value.drawnCards.length > 7 || !object(value.revealed)) return null;
+  const deck = decks.find((d) => d.id === value.deckId);
+  const cards = value.drawnCards;
+  if (!cards.every((c, i) => object(c) && ['id', 'name', 'filename', 'imagePath'].every((k) => text(c[k]))
+    && c.position === i + 1 && (!c.imagePath || c.imagePath.startsWith('/decks/')))
+    || new Set(cards.map((c) => c.id)).size !== cards.length
+    || !Object.entries(value.revealed).every(([key, v]) => /^(0|[1-6])$/.test(key) && Number(key) < cards.length && typeof v === 'boolean')) return null;
+  if (value.stage === 'draw' && (!value.question.trim() || cards.length !== value.cardCount
+    || (value.selectionMode === 'choose' && (value.chosenCardIds.length !== cards.length
+      || cards.some((c, i) => c.id !== value.chosenCardIds[i] || value.revealed[i] !== true))))) return null;
+  if (deck && (!value.chosenCardIds.every((id) => deck.cards.some((c) => c.id === id))
+    || !cards.every((c) => deck.cards.some((known) => known.id === c.id && known.filename === c.filename && known.imagePath === c.imagePath)))) return null;
+  const snapshot = draftSnapshot(value, value.origin, value.stage);
+  if (!deck) {
+    snapshot.stage = 'setup';
+    snapshot.drawnCards = [];
+    snapshot.revealed = {};
+    snapshot.chosenCardIds = [];
+  }
+  return { snapshot, unavailable: !deck };
+}
+
+export function createDraftWriter(write, timers = globalThis) {
+  let timer = null, pending = null, last = null;
+  function cancel() {
+    if (timer !== null) timers.clearTimeout(timer);
+    timer = null;
+    pending = null;
+    last = null;
+  }
+  function flush() {
+    if (timer !== null) timers.clearTimeout(timer);
+    timer = null;
+    if (pending === null) return;
+    const value = pending;
+    pending = null;
+    const result = write(value);
+    if (!result.ok) last = null;
+  }
+  return { cancel, flush, schedule(value) {
+    const signature = JSON.stringify(value);
+    if (signature === last) return;
+    last = signature;
+    pending = JSON.parse(signature);
+    if (timer !== null) timers.clearTimeout(timer);
+    timer = timers.setTimeout(flush, 250);
+  } };
+}

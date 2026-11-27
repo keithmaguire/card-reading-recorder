@@ -1,28 +1,12 @@
 export const APP_ROUTES = {
   HOME: "/",
   NEW: "/new",
+  PRACTICE: "/practice",
   DRAW: "/draw",
   BROWSE: "/browse",
   HISTORY: "/history",
   SETTINGS: "/settings",
 };
-
-export const LEGACY_DECK_DEFS = [
-  {
-    id: "cbd-tarot",
-    label: "Tarot de Marseille (CBD)",
-    manifestPath: "/decks/cbd-tarot/cbd-tarot.json",
-    basePath: "/decks/cbd-tarot",
-    cardback: "/decks/cbd-tarot/cardback.jpg",
-  },
-  {
-    id: "rw-tarot",
-    label: "Rider-Waite Deck",
-    manifestPath: "/decks/rw-tarot/rw-tarot.json",
-    basePath: "/decks/rw-tarot",
-    cardback: "/decks/rw-tarot/cardback.jpg",
-  },
-];
 
 export function clampCardCount(value) {
   const n = Number(value);
@@ -33,13 +17,17 @@ export function clampCardCount(value) {
 export function parseRoute(pathname) {
   if (pathname === APP_ROUTES.HOME) return { name: "home" };
   if (pathname === APP_ROUTES.NEW) return { name: "new" };
+  if (pathname === APP_ROUTES.PRACTICE) return { name: "practice" };
   if (pathname === APP_ROUTES.DRAW) return { name: "draw" };
   if (pathname === APP_ROUTES.BROWSE) return { name: "browse" };
   if (pathname === APP_ROUTES.HISTORY) return { name: "history" };
   if (pathname === APP_ROUTES.SETTINGS) return { name: "settings" };
 
   const readingMatch = pathname.match(/^\/reading\/([^/]+)$/);
-  if (readingMatch) return { name: "reading", readingId: readingMatch[1] };
+  if (readingMatch) {
+    try { return { name: "reading", readingId: decodeURIComponent(readingMatch[1]) }; }
+    catch { return { name: "not-found" }; }
+  }
 
   return { name: "not-found" };
 }
@@ -64,7 +52,7 @@ function asString(value, fallback = "") {
 function normalizeCard(card, index) {
   if (!card || typeof card !== "object") return null;
 
-  const name = asString(card.name).trim();
+  const name = asString(card.name);
   if (!name) return null;
 
   const position = Number.isFinite(Number(card.position))
@@ -80,20 +68,23 @@ function normalizeCard(card, index) {
   };
 }
 
+import { validEditTimestamps } from './saved-interpretation.js';
+
 function normalizeReading(reading, deckLabelResolver) {
   if (!reading || typeof reading !== "object") return null;
 
-  const id = asString(reading.id).trim();
-  const deckId = asString(reading.deckId).trim();
-  const createdAt = asString(reading.createdAt).trim();
+  const id = asString(reading.id);
+  const deckId = asString(reading.deckId);
+  const createdAt = asString(reading.createdAt);
   if (!id || !deckId || !createdAt || Number.isNaN(Date.parse(createdAt))) return null;
 
+  if (Object.hasOwn(reading, 'editTimestamps') && !validEditTimestamps(reading.editTimestamps)) return null;
   const cards = (Array.isArray(reading.cards) ? reading.cards : [])
     .map((card, index) => normalizeCard(card, index))
     .filter(Boolean);
   if (cards.length === 0) return null;
 
-  const question = asString(reading.question).trim();
+  const question = asString(reading.question);
   const cardCount = clampCardCount(reading.cardCount || cards.length);
 
   return {
@@ -101,10 +92,11 @@ function normalizeReading(reading, deckLabelResolver) {
     createdAt,
     question,
     deckId,
-    deckLabel: asString(reading.deckLabel || deckLabelResolver(deckId)).trim(),
+    deckLabel: asString(reading.deckLabel ?? deckLabelResolver(deckId)),
     cardCount,
     cards,
     interpretation: asString(reading.interpretation),
+    ...(Object.hasOwn(reading, 'editTimestamps') ? { editTimestamps: [...reading.editTimestamps] } : {}),
   };
 }
 
@@ -191,6 +183,7 @@ export function buildReadingPayload(reading, options = {}) {
     reading.createdAt,
   );
 
+  for (const timestamp of reading.editTimestamps || []) textSections.push('Edited:', timestamp);
   const textContent = textSections.join("\n");
 
   return {
@@ -265,6 +258,7 @@ export function buildArchivePayload(readings, selectedIds = [], options = {}) {
       "---",
       `Reading ${index + 1}`,
       `Date: ${reading.createdAt}`,
+      ...(reading.editTimestamps || []).map(date => `Edited: ${date}`),
       `Deck: ${deckLabel}`,
       `Question: ${reading.question}`,
       `Cards: ${cards}`,
