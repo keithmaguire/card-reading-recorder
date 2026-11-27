@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { cacheDeckForOffline } from "./deck-cache.js";
 
 const workerSource = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
 
@@ -91,6 +92,10 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "card-reader-app-shell-v21",
     "card-reader-app-shell-v22",
     "card-reader-app-shell-v23",
+    "card-reader-app-shell-v24",
+    "card-reader-app-shell-v25",
+    "card-reader-app-shell-v26",
+    "card-reader-app-shell-v30",
     "card-reader-deck-assets-v1",
     "card-reader-deck-assets-v2",
     "app-shell-v1",
@@ -100,7 +105,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "deck-assets-v2",
   ];
   const preserved = [
-    "card-reader-app-shell-v24",
+    "card-reader-app-shell-v31",
     "card-reader-deck-assets-v3",
     "another-app-cache",
     "app-shell-v4",
@@ -120,7 +125,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
 
 test("activation claims clients when there are no obsolete caches", async () => {
   const harness = createServiceWorkerHarness({
-    cacheNames: ["card-reader-app-shell-v24", "card-reader-deck-assets-v3", "unrelated"],
+    cacheNames: ["card-reader-app-shell-v31", "card-reader-deck-assets-v3", "unrelated"],
   });
 
   await harness.dispatch("activate");
@@ -225,7 +230,7 @@ function discoveryHarness({ caches, fetch } = {}) {
   const harness = createServiceWorkerHarness({ caches: storage, fetch });
   return {
     ...harness, storage, stores, writes, shellFiles,
-    request(path = "/api/decks") {
+    request(path = "/decks/catalog.json") {
       return harness.dispatch("fetch", {
         request: new Request(`https://card-reader.test${path}`),
       });
@@ -636,7 +641,7 @@ test("install precaches imported setup modules for offline fetch and preserves t
   assert.equal(harness.stores.has("card-reader-app-shell-v20"), false);
   assert.equal(harness.stores.has("card-reader-app-shell-v21"), false);
   assert.deepEqual(harness.operations, ["claim"]);
-  for (const name of ["card-reader-app-shell-v24", "card-reader-deck-assets-v3", "unrelated"]) assert.equal(harness.stores.has(name), true);
+  for (const name of ["card-reader-app-shell-v31", "card-reader-deck-assets-v3", "unrelated"]) assert.equal(harness.stores.has(name), true);
   const root = await harness.dispatch("fetch", { request: navigationRequest() });
   assert.equal(await root.text(), "shell:/");
   for (const module of modules) {
@@ -670,7 +675,10 @@ function deferred() {
 
 const customDecks = [{
   id: "custom", manifestPath: "/decks/custom/cards.json", basePath: "/decks/custom",
+  cardback: "/decks/custom/back.jpg",
 }];
+const invalidCardbackDefinitions = [undefined, null, "", " \t", 7, {}]
+  .map((cardback) => [{ ...customDecks[0], cardback }]);
 
 test("install migrates usable old deck data before failed refresh and activation", async () => {
   for (const failure of [new Error("offline"), new Response("down", { status: 503 })]) {
@@ -686,11 +694,14 @@ test("install migrates usable old deck data before failed refresh and activation
     await old.put("/api/decks", Response.json(customDecks));
     await old.put(manifestPath, Response.json(originalManifest));
     await old.put(imagePath, new Response("old image"));
+    await old.put(customDecks[0].cardback, new Response("old back"));
     await harness.dispatch("install");
     await harness.dispatch("activate");
     assert.equal(harness.stores.has("deck-assets-v2"), false);
     const current = await harness.storage.open("card-reader-deck-assets-v3");
+    assert.equal(await current.match("/decks/catalog.json"), undefined);
     assert.deepEqual(await (await current.match("/api/decks")).json(), customDecks);
+    assert.equal(fetched.includes("/api/decks"), false);
     assert.deepEqual(await (await current.match(manifestPath)).json(), originalManifest);
     assert.equal(await (await current.match(imagePath)).text(), "old image");
     assert.ok(fetched.includes(imagePath));
@@ -704,7 +715,7 @@ test("migration preserves a complete old manifest when an added card fails to ca
     const decks = [{ ...customDecks[0], cardback: "/decks/custom/back.jpg" }];
     const harness = discoveryHarness({ fetch: async (request) => {
       const path = cacheKey(request);
-      if (path === "/api/decks") return Response.json(decks);
+      if (path === "/decks/catalog.json") return Response.json(decks);
       if (path === manifestPath) return Response.json(fresh);
       if (path === addedPath && failure === "network") throw new Error("offline");
       if (path === addedPath && failure === "http") return new Response("down", { status: 503 });
@@ -743,6 +754,7 @@ test("migration prefers newest owned source, preserves current entries, and igno
   for (const name of ["deck-assets-v1", "card-reader-deck-assets-v2", "card-reader-deck-assets-v10"]) {
     const source = await harness.storage.open(name);
     await source.put(imagePath, new Response(name));
+    await source.put(customDecks[0].cardback, new Response(name));
     await source.put(manifestPath, Response.json(originalManifest));
     await source.put("/api/decks", Response.json(customDecks));
     await source.put("/decks/custom/current.jpg", new Response(name));
@@ -760,15 +772,15 @@ test("migration prefers newest owned source, preserves current entries, and igno
   const current = await seed(harness, "/decks/custom/current.jpg", new Response("current"));
   const currentDecks = [{ ...customDecks[0], id: "current" }];
   const currentManifest = [{ filename: "card.jpg", name: "Current" }];
-  await current.put("/api/decks", Response.json(currentDecks));
+  await current.put("/decks/catalog.json", Response.json(currentDecks));
   await current.put(manifestPath, Response.json(currentManifest));
   await harness.dispatch("install");
-  assert.deepEqual(await (await current.match("/api/decks")).json(), currentDecks);
+  assert.deepEqual(await (await current.match("/decks/catalog.json")).json(), currentDecks);
   assert.deepEqual(await (await current.match(manifestPath)).json(), currentManifest);
   assert.equal(await (await current.match(imagePath)).text(), "card-reader-deck-assets-v10");
   assert.equal(await (await current.match("/decks/custom/current.jpg")).text(), "current");
   assert.deepEqual([...harness.stores.get("card-reader-deck-assets-v3").keys()].sort(),
-    ["/api/decks", manifestPath, imagePath, "/decks/custom/current.jpg"].sort());
+    ["/api/decks", "/decks/catalog.json", manifestPath, imagePath, customDecks[0].cardback, "/decks/custom/current.jpg"].sort());
 });
 
 test("migration storage errors reject install without skipping waiting or refreshing", async () => {
@@ -801,10 +813,14 @@ test("migration storage errors reject install without skipping waiting or refres
   }
 });
 
-test("discovery persists query variants and survives offline requests and worker installs", async () => {
-  const harness = discoveryHarness({ fetch: async () => Response.json(customDecks) });
-  assert.deepEqual(await (await harness.request("/api/decks?refresh=1")).json(), customDecks);
-  assert.deepEqual(harness.writes, [{ name: "card-reader-deck-assets-v3", key: "/api/decks" }]);
+test("catalog persists query variants and survives offline requests and worker installs", async () => {
+  const harness = discoveryHarness({ fetch: async (request, options) => {
+    assert.equal(options.cache, "no-cache");
+    assert.equal(cacheKey(request), "/decks/catalog.json?refresh=1");
+    return Response.json(customDecks);
+  } });
+  assert.deepEqual(await (await harness.request("/decks/catalog.json?refresh=1")).json(), customDecks);
+  assert.deepEqual(harness.writes, [{ name: "card-reader-deck-assets-v3", key: "/decks/catalog.json" }]);
 
   const offline = discoveryHarness({
     caches: harness.storage,
@@ -829,12 +845,200 @@ test("invalid discovery and HTTP failures never overwrite last good discovery", 
     Response.json([{ ...customDecks[0], id: " " }]),
     Response.json([{ ...customDecks[0], manifestPath: null }]),
     Response.json([{ ...customDecks[0], basePath: 7 }]),
+    ...invalidCardbackDefinitions.map((definitions) => Response.json(definitions)),
   ];
   for (next of failures) {
     assert.deepEqual(await (await harness.request()).json(), customDecks);
     assert.deepEqual(await harness.context.fetchDeckDefinitionsForCache(), customDecks);
   }
   assert.equal(harness.writes.length, 1);
+});
+
+test("catalog migration never requests the API and preserves valid current catalogs including empty", async () => {
+  for (const [current, expected] of [
+    [undefined, customDecks], [new Response("<html>shell</html>"), customDecks],
+    [Response.json([{}]), customDecks], [Response.json([]), []],
+    [Response.json(customDecks), customDecks],
+  ]) {
+    const requested = [];
+    const harness = discoveryHarness({ fetch: async (request, options) => {
+      requested.push(cacheKey(request));
+      assert.equal(options.cache, "no-cache");
+      throw new Error("offline");
+    } });
+    const cache = await seed(harness, "/api/decks", Response.json(customDecks));
+    if (current) await cache.put("/decks/catalog.json", current.clone());
+    assert.deepEqual(await (await harness.request()).json(), expected);
+    assert.equal(await (await cache.match("/decks/catalog.json"))?.text(), await current?.clone().text());
+    assert.deepEqual(requested, ["/decks/catalog.json"]);
+    assert.ok(await cache.match("/api/decks"), "migration preserves legacy data");
+  }
+});
+
+test("delayed worker fallback cannot overwrite a concurrent valid or empty publication", { timeout: 3000 }, async () => {
+  for (const current of [[], [{ ...customDecks[0], id: "concurrent" }]]) {
+    const harness = discoveryHarness({ fetch: async () => { throw new Error("offline"); } });
+    const cache = await seed(harness, "/api/decks", Response.json(customDecks));
+    const entered = deferred(), release = deferred();
+    const open = harness.storage.open.bind(harness.storage);
+    harness.storage.open = async (name) => {
+      const result = await open(name);
+      const match = result.match.bind(result);
+      result.match = async (key) => {
+        const snapshot = await match(key);
+        if (cacheKey(key) === "/decks/catalog.json") {
+          entered.resolve();
+          await release.promise;
+        }
+        return snapshot;
+      };
+      return result;
+    };
+    const pending = harness.request();
+    await entered.promise;
+    await cache.put("/decks/catalog.json", Response.json(current));
+    release.resolve();
+    await pending;
+    assert.deepEqual(await (await cache.match("/decks/catalog.json")).json(), current);
+    assert.deepEqual(await (await harness.request()).json(), current);
+  }
+});
+
+test("delayed old-cache discovery copy never overwrites a newly published catalog", { timeout: 3000 }, async () => {
+  for (const key of ["/api/decks", "/decks/catalog.json"]) {
+    for (const current of [[], [{ ...customDecks[0], id: "concurrent" }]]) {
+      const entered = deferred(), release = deferred();
+      const harness = discoveryHarness({ fetch: async () => { throw new Error("offline"); } });
+      const old = await harness.storage.open("card-reader-deck-assets-v2");
+      await old.put(key, Response.json(customDecks));
+      await old.put(imagePath, new Response("old image"));
+      const cache = await harness.storage.open("card-reader-deck-assets-v3");
+      const open = harness.storage.open.bind(harness.storage);
+      harness.storage.open = async (name) => {
+        const result = await open(name);
+        if (name === "card-reader-deck-assets-v2") {
+          const match = result.match.bind(result);
+          result.match = async (request) => {
+            const snapshot = await match(request);
+            if (cacheKey(request) === key) {
+              entered.resolve();
+              await release.promise;
+            }
+            return snapshot;
+          };
+        }
+        return result;
+      };
+      const pending = harness.dispatch("install");
+      await entered.promise;
+      harness.context.fetch = async () => Response.json(current);
+      assert.deepEqual(await (await harness.request()).json(), current);
+      harness.context.fetch = async () => { throw new Error("offline"); };
+      release.resolve();
+      await pending;
+      await harness.dispatch("activate");
+      assert.deepEqual(await (await cache.match("/decks/catalog.json")).json(), current);
+      assert.equal(await (await cache.match(imagePath)).text(), "old image");
+    }
+  }
+});
+
+test("helper catalog reload crosses worker as network-only and publishes fresh discovery once", async () => {
+  const harness = discoveryHarness({ fetch: async (request, options) => {
+    assert.equal(options.cache, "no-cache");
+    return Response.json(cacheKey(request) === "/decks/catalog.json" ? customDecks : originalManifest);
+  } });
+  const deck = { ...customDecks[0], cards: [{ imagePath }] };
+  const fetcher = (path, options) => harness.dispatch("fetch", {
+    request: new Request(new URL(path, "https://card-reader.test"), options),
+  });
+  await cacheDeckForOffline(deck, customDecks, harness.storage, fetcher);
+  const cache = await harness.storage.open("card-reader-deck-assets-v3");
+  assert.deepEqual(await (await cache.match("/decks/catalog.json")).json(), customDecks);
+  assert.equal(harness.writes.filter(({ key }) => key === "/decks/catalog.json").length, 1);
+  await cache.put("/api/decks", Response.json(customDecks));
+  for (const failure of [new Error("offline"), new Response("shell"), new Response("down", { status: 503 })]) {
+    harness.context.fetch = async () => {
+      if (failure instanceof Error) throw failure;
+      return failure.clone();
+    };
+    const writes = harness.writes.length;
+    if (failure instanceof Error) await assert.rejects(fetcher("/decks/catalog.json", { cache: "reload" }), /offline/);
+    else assert.equal(await (await fetcher("/decks/catalog.json", { cache: "reload" })).text(), await failure.clone().text());
+    assert.equal(harness.writes.length, writes, "reload must not publish or return cached discovery");
+    assert.deepEqual(await (await harness.request()).json(), customDecks, "ordinary requests retain last-good fallback");
+  }
+});
+
+test("network empty catalog overrides legacy discovery before install prepares assets", async () => {
+  const requested = [];
+  const harness = discoveryHarness({ fetch: async (request) => {
+    requested.push(cacheKey(request));
+    return Response.json([]);
+  } });
+  const cache = await seed(harness, "/api/decks", Response.json(customDecks));
+  await cache.put(imagePath, new Response("usable legacy image"));
+  await harness.dispatch("install");
+  assert.deepEqual(requested, ["/decks/catalog.json"]);
+  assert.deepEqual(await (await cache.match("/decks/catalog.json")).json(), []);
+  assert.equal(await (await cache.match(imagePath)).text(), "usable legacy image");
+});
+
+test("invalid migration-only definitions cannot become a current catalog", async () => {
+  for (const legacy of [new Response("<html>shell</html>"), Response.json({}), Response.json([{}]), new Response("down", { status: 503 }),
+    ...invalidCardbackDefinitions.map((definitions) => Response.json(definitions))]) {
+    const harness = discoveryHarness({ fetch: async (request) => {
+      assert.equal(cacheKey(request), "/decks/catalog.json");
+      return new Response("<html>shell</html>");
+    } });
+    const cache = await seed(harness, "/api/decks", legacy);
+    assert.equal((await harness.request()).status, 503);
+    assert.equal(await cache.match("/decks/catalog.json"), undefined);
+  }
+});
+
+test("missing or invalid cardbacks cannot migrate from older owned caches or publish manifests", async () => {
+  for (const definitions of invalidCardbackDefinitions) {
+    for (const key of ["/decks/catalog.json", "/api/decks"]) {
+      const harness = discoveryHarness({ fetch: async (request) => {
+        const path = cacheKey(request);
+        assert.notEqual(path, "/api/decks");
+        if (path === manifestPath) return Response.json(originalManifest);
+        throw new Error("offline");
+      } });
+      const old = await harness.storage.open("card-reader-deck-assets-v2");
+      await old.put(key, Response.json(definitions));
+      await old.put(imagePath, new Response("old image"));
+      await harness.dispatch("install");
+      const cache = await harness.storage.open("card-reader-deck-assets-v3");
+      assert.equal(await cache.match("/decks/catalog.json"), undefined);
+      assert.equal(await cache.match("/api/decks"), undefined);
+      assert.equal(await (await cache.match(imagePath)).text(), "old image");
+      // Invalid metadata already in the active generation cannot authorize
+      // manifest publication either, even with all the front images cached.
+      await cache.put(key, Response.json(definitions));
+      assert.deepEqual(await (await harness.request(manifestPath)).json(), originalManifest);
+      assert.equal(await cache.match(manifestPath), undefined);
+    }
+  }
+});
+
+test("older-generation catalog data is validated as catalog, not as a manifest", async () => {
+  for (const definitions of [customDecks, []]) {
+    const harness = discoveryHarness({ fetch: async () => { throw new Error("offline"); } });
+    const old = await harness.storage.open("card-reader-deck-assets-v2");
+    await old.put("/decks/catalog.json", Response.json(definitions));
+    await old.put("/api/decks", Response.json(customDecks));
+    await old.put(manifestPath, Response.json(originalManifest));
+    await old.put(imagePath, new Response("old custom image"));
+    await seed(harness, "/decks/catalog.json", Response.json([{}]));
+    await harness.dispatch("install");
+    await harness.dispatch("activate");
+    assert.deepEqual(await (await harness.request()).json(), definitions);
+    assert.equal(harness.stores.has("card-reader-deck-assets-v2"), false);
+    const cache = await harness.storage.open("card-reader-deck-assets-v3");
+    assert.equal(await (await cache.match(imagePath)).text(), "old custom image");
+  }
 });
 
 test("empty discovery is valid and suppresses built-in install fallback", async () => {
@@ -844,11 +1048,11 @@ test("empty discovery is valid and suppresses built-in install fallback", async 
   assert.deepEqual(await harness.context.fetchDeckDefinitionsForCache(), []);
 });
 
-test("cold offline discovery reports unavailable and install uses built-ins", async () => {
+test("cold offline catalog reports unavailable and install invents no decks", async () => {
   const harness = discoveryHarness({ fetch: async () => { throw new Error("offline"); } });
   assert.equal((await harness.request()).status, 503);
   const defs = await harness.context.fetchDeckDefinitionsForCache();
-  assert.deepEqual(Array.from(defs, (deck) => deck.basePath), ["/decks/cbd-tarot", "/decks/rw-tarot"]);
+  assert.equal(defs.length, 0);
   assert.equal(harness.writes.length, 0);
 });
 
@@ -857,7 +1061,7 @@ test("invalid persisted discovery is ignored", async () => {
   const cache = await harness.storage.open("card-reader-deck-assets-v3");
   await cache.put("/api/decks", Response.json([{}]));
   assert.equal((await harness.request()).status, 503);
-  assert.equal((await harness.context.fetchDeckDefinitionsForCache()).length, 2);
+  assert.equal((await harness.context.fetchDeckDefinitionsForCache()).length, 0);
 });
 
 test("manifests refresh corrected metadata and use HTTP cache revalidation", async () => {
@@ -867,9 +1071,10 @@ test("manifests refresh corrected metadata and use HTTP cache revalidation", asy
     calls.push(options);
     return Response.json(manifest);
   } });
-  await seed(harness, "/api/decks", Response.json(customDecks));
+  await seed(harness, "/decks/catalog.json", Response.json(customDecks));
   await seed(harness, imagePath, new Response("original image"));
   await seed(harness, "/decks/custom/corrected.jpg", new Response("corrected image"));
+  await seed(harness, customDecks[0].cardback, new Response("back"));
   assert.deepEqual(await (await harness.request(manifestPath)).json(), originalManifest);
   manifest = { cards: [{ filename: "corrected.jpg", name: "Corrected" }] };
   assert.deepEqual(await (await harness.request(manifestPath)).json(), manifest);
@@ -882,7 +1087,7 @@ test("fresh controlled manifest responses publish only after cards and the disco
   const fresh = [...originalManifest, { filename: "added.jpg" }];
   const deck = { ...customDecks[0], cardback: "/decks/custom/back.jpg" };
   const harness = discoveryHarness({ fetch: async () => Response.json(fresh) });
-  const cache = await seed(harness, "/api/decks", Response.json([deck]));
+  const cache = await seed(harness, "/decks/catalog.json", Response.json([deck]));
   await cache.put(manifestPath, Response.json(originalManifest));
   await cache.put(imagePath, new Response("old image"));
   const writes = harness.writes.length;
@@ -900,10 +1105,11 @@ test("fresh controlled manifest responses publish only after cards and the disco
 test("manifest publication quota failure preserves old metadata without losing the fresh response", async () => {
   const fresh = [...originalManifest, { filename: "added.jpg" }];
   const harness = discoveryHarness({ fetch: async () => Response.json(fresh) });
-  const cache = await seed(harness, "/api/decks", Response.json(customDecks));
+  const cache = await seed(harness, "/decks/catalog.json", Response.json(customDecks));
   await cache.put(manifestPath, Response.json(originalManifest));
   await cache.put(imagePath, new Response("old image"));
   await cache.put("/decks/custom/added.jpg", new Response("added image"));
+  await cache.put(customDecks[0].cardback, new Response("back"));
   const open = harness.storage.open.bind(harness.storage);
   let attempted = false;
   harness.storage.open = async (name) => {
@@ -928,7 +1134,7 @@ test("install publishes fresh manifest after downloading all referenced assets",
   const deck = { ...customDecks[0], cardback: "/decks/custom/back.jpg" };
   const harness = discoveryHarness({ fetch: async (request) => {
     const path = cacheKey(request);
-    if (path === "/api/decks") return Response.json([deck]);
+    if (path === "/decks/catalog.json") return Response.json([deck]);
     if (path === manifestPath) return Response.json(fresh);
     return new Response("image");
   } });
@@ -948,25 +1154,30 @@ test("cold or unknown custom manifests remain online-only without complete disco
   assert.equal(await cache.match(manifestPath), undefined);
   await cache.put(imagePath, new Response("image"));
   for (const discovery of [null, [{}], [{ ...customDecks[0], manifestPath: "/decks/other/cards.json" }]]) {
-    if (discovery) await cache.put("/api/decks", Response.json(discovery));
+    if (discovery) await cache.put("/decks/catalog.json", Response.json(discovery));
     await harness.request(manifestPath);
     assert.equal(await cache.match(manifestPath), undefined);
   }
 });
 
-test("built-in manifest publication uses fallback assets unless matching discovery overrides them", async () => {
+test("bundled manifests require catalog metadata and use its asset paths", async () => {
   const path = "/decks/cbd-tarot/cbd-tarot.json";
   const harness = discoveryHarness({ fetch: async () => Response.json(originalManifest) });
-  const cache = await seed(harness, "/api/decks", Response.json([{}]));
+  const cache = await seed(harness, "/decks/catalog.json", Response.json([{}]));
   await cache.put("/decks/cbd-tarot/card.jpg", new Response("card"));
   await harness.request(path);
   assert.equal(await cache.match(path), undefined);
   await cache.put("/decks/cbd-tarot/cardback.jpg", new Response("back"));
   await harness.request(path);
+  assert.equal(await cache.match(path), undefined);
+  await cache.put("/decks/catalog.json", Response.json([{
+    id: "cbd-tarot", manifestPath: path, basePath: "/decks/cbd-tarot", cardback: "/decks/cbd-tarot/cardback.jpg",
+  }]));
+  await harness.request(path);
   assert.deepEqual(await (await cache.match(path)).json(), originalManifest);
   const fresh = [{ filename: "added.jpg" }];
   harness.context.fetch = async () => Response.json(fresh);
-  await cache.put("/api/decks", Response.json([{
+  await cache.put("/decks/catalog.json", Response.json([{
     id: "override", manifestPath: path, basePath: "/decks/override", cardback: "/decks/override/back.jpg",
   }]));
   await cache.put("/decks/cbd-tarot/added.jpg", new Response("wrong location"));

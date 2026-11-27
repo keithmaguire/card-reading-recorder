@@ -1,3 +1,5 @@
+import { activateDialog, captureDialogReturnFocus } from "/dialog-lifecycle.js";
+import { stripPolicy } from "./design/layout.js";
 import {
   absoluteUrl,
   APP_ROUTES,
@@ -8,13 +10,13 @@ import {
   clampCardCount,
   createReadingFromDraft,
   escapeHtml,
-  LEGACY_DECK_DEFS,
   normalizeDeckDefinitions,
   normalizeStoredReadings,
   parseRoute,
   sanitizeFilename,
 } from "/app-core.js";
 import { validateReadingSetup } from "/reading-validation.js";
+import { generate as generatePracticeQuery } from "/practice-generator.js";
 import { buildSharePreviewMarkup, createShareContent } from "/app-share.js";
 import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "/chosen-cards-ui.js";
 import {
@@ -26,14 +28,16 @@ import {
   changeDraftDeck,
   changeDraftCount,
 } from "/reading-draft.js";
-import { cacheDeckForOffline, DECK_CACHE_NAME, findCachedDeckIds } from "/deck-cache.js";
+import { cacheDeckForOffline, DECK_CACHE_NAME, DECK_DISCOVERY_URL, findCachedDeckIds } from "/deck-cache.js";
 import {
   computeFittedStripLayout,
   renderCardGrid,
   renderDeckTile,
 } from "/app-ui.js";
 
-const DECK_CACHE_STORE = "card_reader_cached_decks";
+import { draftSnapshot, validateDraft, createDraftWriter } from "/unfinished-draft.js";
+import { createReadingStorage } from "/reading-storage.js";
+import { createReadingImportController } from "/reading-import.js";
 const QUESTION_PLACEHOLDER = "The question for this reading";
 
 let drawEntranceDone = false;
@@ -42,37 +46,58 @@ let pendingStart = null;
 // In-memory proof of a completed Start, never setup readiness or saved data.
 let startedReadingIdentity = null;
 let refreshNewSetup = null;
+let pendingSetupDefaults = null;
+// Draft-only origin: never persisted in a saved reading.
+let practiceSession = false;
 let responsiveStripFrame = 0;
 
-const storage = {
-  loadJSON(key, fallbackValue) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallbackValue;
-    } catch (_) {
-      return fallbackValue;
-    }
-  },
-  load() {
-    return {
-      defaults: this.loadJSON("card_reader_defaults", {
-        deckId: "",
-        cardCount: 3,
-      }),
-      readings: this.loadJSON("card_reader_readings", []),
-      cachedDecks: this.loadJSON(DECK_CACHE_STORE, []),
-    };
-  },
-  saveDefaults(defaults) {
-    localStorage.setItem("card_reader_defaults", JSON.stringify(defaults));
-  },
-  saveReadings(readings) {
-    localStorage.setItem("card_reader_readings", JSON.stringify(readings));
-  },
-  saveCachedDecks(deckIds) {
-    localStorage.setItem(DECK_CACHE_STORE, JSON.stringify(deckIds));
-  },
-};
+const storage = createReadingStorage(() => localStorage);
+const storageMessages = new Map();
+let unfinished = null;
+let draftActive = false;
+let resumingDraft = false;
+let lastDraftObservation = null;
+const draftWriter = createDraftWriter((snapshot) => {
+  const result = storage.saveDraft(snapshot);
+  if (result.ok) unfinished = snapshot;
+  reportStorage("draft-write", result, "Unfinished reading could not be saved. Allow site storage or free space; keep this tab open and edit again to retry.");
+  return result;
+});
+function scheduleDraft() {
+  if (!draftActive) return;
+  const snapshot = draftSnapshot(appState.draft, practiceSession ? "practice" : "ordinary",
+    startedReadingIdentity !== null && readingRuntimeIdentity(appState.draft) === startedReadingIdentity
+      && !["new", "practice"].includes(parseRoute(window.location.pathname).name) ? "draw" : "setup");
+  const signature = JSON.stringify(snapshot);
+  if (signature === lastDraftObservation) return;
+  lastDraftObservation = signature;
+  draftWriter.schedule(snapshot);
+}
+function abandonDraft(message) {
+  draftWriter.cancel();
+  draftActive = false;
+  unfinished = null;
+  reportStorage("draft-clear", storage.clearDraft(), message);
+}
+
+
+// Update feedback without re-rendering controls, cards, focus or pending edits.
+function reportStorage(operation, result, failureMessage) {
+  if (result.ok) storageMessages.delete(operation);
+  else storageMessages.set(operation, failureMessage);
+  const region = document.getElementById("storage-feedback");
+  if (region) region.textContent = [...storageMessages.values()].join(" ");
+  return result.ok;
+}
+
+function renderStorageFeedback() {
+  return `<p id="storage-feedback" role="alert" aria-live="assertive">${escapeHtml([...storageMessages.values()].join(" "))}</p>`;
+}
+
+function saveCacheMetadata(deckIds) {
+  reportStorage("cache", storage.saveCachedDecks(deckIds),
+    "Offline cache metadata could not be saved. Complete cached decks are still available. Allow browser storage and retry the cache operation.");
+}
 
 const appState = {
   network: navigator.onLine ? "online" : "offline",
@@ -108,11 +133,18 @@ const appState = {
 async function bootstrap() {
   await loadDecks();
 
+  const recovered = storage.loadDraft();
+  if (!recovered.ok) storageMessages.set("draft-load", "Unfinished reading could not be read. Allow site storage and reload, or Discard the unreadable draft on Home.");
+  unfinished = recovered.value;
   const loaded = storage.load();
+  if (loaded.errors.includes("defaults")) storageMessages.set("load-defaults",
+    "Saved defaults could not be read. Temporary defaults are in use. Allow browser storage and reload to retry.");
+  if (loaded.errors.includes("readings")) storageMessages.set("load-readings",
+    "Saved readings could not be read. History may be incomplete. Allow browser storage and reload before saving or deleting readings.");
   const validDeckIds = new Set(appState.decks.map((d) => d.id));
   const defaultDeckId = validDeckIds.has(loaded.defaults.deckId)
     ? loaded.defaults.deckId
-    : appState.decks[0].id;
+    : (appState.decks[0]?.id || "");
 
   appState.defaults = {
     deckId: defaultDeckId,
@@ -120,7 +152,7 @@ async function bootstrap() {
   };
   appState.readings = normalizeStoredReadings(loaded.readings, deckLabel);
   appState.cachedDeckIds = await findCachedDeckIds(appState.decks);
-  storage.saveCachedDecks([...appState.cachedDeckIds]);
+  saveCacheMetadata([...appState.cachedDeckIds]);
   for (const deck of appState.decks) {
     appState.deckCacheStatus[deck.id] = appState.cachedDeckIds.has(deck.id) ? "cached" : "not-cached";
   }
@@ -129,7 +161,19 @@ async function bootstrap() {
 
   registerServiceWorker();
 
-  window.addEventListener("popstate", () => renderCurrentRoute(false));
+  window.addEventListener("pagehide", () => { scheduleDraft(); draftWriter.flush(); });
+  document.addEventListener("input", scheduleDraft);
+  document.addEventListener("click", scheduleDraft);
+  window.addEventListener('beforeunload', event => {
+    if (savedEditor && savedEditor.text !== savedEditor.original) { event.preventDefault(); event.returnValue = ''; }
+  });
+  window.addEventListener("popstate", () => {
+    if (!discardSavedEditor()) { history.pushState({}, '', `/reading/${encodeURIComponent(savedEditor.id)}`); return; }
+    if (draftActive) { scheduleDraft(); draftWriter.flush(); }
+    const target = parseRoute(window.location.pathname).name;
+    if (startedReadingIdentity !== null && target === (practiceSession ? "practice" : "new")) resumingDraft = true;
+    renderCurrentRoute(false);
+  });
   window.addEventListener("online", () => {
     appState.network = "online";
     renderCurrentRoute(true);
@@ -185,31 +229,18 @@ async function loadDecks() {
     }
   }
 
-  appState.decks = loadedDecks.length > 0
-    ? loadedDecks
-    : [{
-      id: "fallback",
-      label: "Fallback Deck",
-      cardback: "",
-      cards: [
-        { id: "f-1", name: "Card One", filename: "", imagePath: "" },
-        { id: "f-2", name: "Card Two", filename: "", imagePath: "" },
-        { id: "f-3", name: "Card Three", filename: "", imagePath: "" },
-      ],
-    }];
+  appState.decks = loadedDecks;
 }
 
 async function fetchDeckDefinitions() {
   try {
-    const res = await fetch("/api/decks");
-    if (!res.ok) throw new Error("deck discovery failed");
-    const raw = await res.json();
-    const normalized = normalizeDeckDefinitions(raw);
-    if (normalized.length > 0) return normalized;
+    const res = await fetch(DECK_DISCOVERY_URL, { cache: "no-cache" });
+    if (!res.ok) throw new Error("Deck catalog unavailable");
+    return normalizeDeckDefinitions(await res.json());
   } catch (_) {
-    // Fall through to legacy definitions.
+    // The worker supplies last-known-good catalog data when available offline.
+    return [];
   }
-  return LEGACY_DECK_DEFS;
 }
 
 function deckById(deckId) {
@@ -217,12 +248,27 @@ function deckById(deckId) {
 }
 
 function deckLabel(deckId) {
-  return deckById(deckId).label;
+  return deckById(deckId)?.label || deckId || "Unavailable deck";
 }
 
-function navigate(path) {
+import { saveInterpretation, createInterpretationEditor } from './saved-interpretation.js';
+let savedEditor = null;
+function discardSavedEditor() {
+  if (savedEditor && savedEditor.text !== savedEditor.original && !window.confirm('Discard unsaved interpretation changes?')) return false;
+  savedEditor = null;
+  return true;
+}
+
+function navigate(path, freshPractice = true) {
+  if (!discardSavedEditor()) return;
+  if (draftActive) { scheduleDraft(); draftWriter.flush(); }
+  if ([APP_ROUTES.NEW, APP_ROUTES.PRACTICE].includes(path)) {
+    if (!freshPractice) resumingDraft = true;
+    else if (path === APP_ROUTES.PRACTICE) practiceSession = false;
+  }
   history.pushState({}, "", path);
   renderCurrentRoute();
+  scheduleDraft();
 }
 
 function guardRoute(route) {
@@ -241,9 +287,19 @@ function registerServiceWorker() {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
 
+let readingImporter = null;
+let disposeViewerDialog = null;
+let restoreViewerFocus = null;
+let closeActiveShareSheet = null;
+
 function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
+  closeActiveShareSheet?.();
+  disposeViewerDialog?.({ restore: false });
+  disposeViewerDialog = null;
+  readingImporter?.cancel();
   const route = parseRoute(window.location.pathname);
-  if (route.name !== "new" || !preserveScroll) pendingStart = null;
+  const isSetup = route.name === "new" || route.name === "practice";
+  if (!isSetup || !preserveScroll) pendingStart = null;
   const redirect = guardRoute(route);
   if (redirect) {
     history.replaceState({}, "", redirect);
@@ -253,7 +309,7 @@ function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
   const app = document.getElementById("app");
   if (!app) return;
   const savedScroll = preserveScroll ? window.scrollY : 0;
-  if (route.name !== "new" || !preserveScroll) refreshNewSetup = null;
+  if (!isSetup || !preserveScroll) refreshNewSetup = null;
   document.body.classList.toggle(
     "zoom-open",
     appState.viewer.kind !== null,
@@ -265,17 +321,30 @@ function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
       bindHome();
       break;
     case "new":
-      if (!preserveScroll) {
+    case "practice": {
+      const freshSetup = !resumingDraft && (route.name === "practice" ? !practiceSession : !preserveScroll);
+      resumingDraft = false;
+      if (freshSetup) {
+        draftWriter.cancel();
+        draftActive = true;
+        practiceSession = route.name === "practice";
         startedReadingIdentity = null;
+        const setupDefaults = pendingSetupDefaults ?? appState.draft;
+        pendingSetupDefaults = null;
         appState.draft = {
           ...createReadingDraft(),
-          deckId: appState.draft.deckId,
-          cardCount: appState.draft.cardCount,
+          deckId: setupDefaults.deckId,
+          cardCount: setupDefaults.cardCount,
           drawnCards: [],
           revealed: {},
           interpretationText: "",
           interpretationDirty: false,
         };
+        if (practiceSession) {
+          const { description, question } = generatePracticeQuery();
+          appState.draft.question = `${description}\n\n${question}`;
+        }
+        lastDraftObservation = JSON.stringify(draftSnapshot(appState.draft, practiceSession ? "practice" : "ordinary", "setup"));
       }
       if (preserveScroll && refreshNewSetup && document.getElementById("question")) {
         refreshNewSetup();
@@ -283,8 +352,9 @@ function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
         app.innerHTML = renderNew();
         bindNew();
       }
-      if (!preserveScroll && focusFreshQuestion) document.getElementById("question")?.focus();
+      if (freshSetup && focusFreshQuestion) document.getElementById("question")?.focus();
       break;
+    }
     case "draw":
       app.innerHTML = renderDraw();
       bindDraw();
@@ -302,10 +372,24 @@ function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
       app.innerHTML = renderReading(route.readingId);
       bindReading();
       break;
-    case "history":
-      app.innerHTML = renderHistory();
-      bindHistory();
+    case "history": {
+      const list = document.querySelector(".reading-journal-list");
+      if (preserveScroll && list && document.getElementById("history-search")) {
+        list.innerHTML = renderHistoryList();
+        bindHistoryEntries();
+        const badge = app.querySelector(".pill");
+        if (badge) {
+          const online = appState.network === "online";
+          badge.textContent = online ? "Online" : "Offline";
+          badge.classList.toggle("online", online);
+          badge.classList.toggle("offline", !online);
+        }
+      } else {
+        app.innerHTML = renderHistory();
+        bindHistory();
+      }
       break;
+    }
     case "settings":
       app.innerHTML = renderSettings();
       bindSettings();
@@ -354,7 +438,7 @@ function bindHeaderNavigation() {
   });
 
   window.addEventListener("resize", () => {
-    if (window.innerWidth > 820) {
+    if (getComputedStyle(toggle).display === "none") {
       closeHeaderMenu();
     }
   });
@@ -378,14 +462,17 @@ function syncHeaderNavigation() {
 }
 
 function renderBackButton(href) {
-  return `<button class="back-btn" data-back="${escapeHtml(href)}" type="button" aria-label="Go back">&#8592; Back</button>`;
+  const label = href === APP_ROUTES.NEW ? "Start a new reading"
+    : href === APP_ROUTES.PRACTICE ? "Reading setup"
+      : href === APP_ROUTES.HISTORY ? "History" : "Home";
+  return `<button class="back-btn" data-back="${escapeHtml(href)}" type="button">&#8592; ${label}</button>`;
 }
 
 function bindBackButton() {
   const backButton = document.querySelector(".back-btn");
   backButton?.addEventListener("click", () => {
     const target = backButton.getAttribute("data-back");
-    if (target) navigate(target);
+    if (target) navigate(target, false);
   });
 }
 
@@ -407,6 +494,7 @@ function renderPagePanel({ backHref, title, subtitle = "", panelClass = "", body
     <section class="${classes}">
       ${backHref ? renderBackButton(backHref) : ""}
       ${renderSectionHeader(title, subtitle)}
+      ${renderStorageFeedback()}
       ${body}
     </section>
   `;
@@ -469,23 +557,33 @@ function renderHome() {
   return `
     <section class="panel landing-panel">
       ${renderSectionHeader("Home")}
+      ${renderStorageFeedback()}
+      ${unfinished ? '<button id="resume-draft">Resume unfinished reading</button>' : ''}
+      ${unfinished || storageMessages.has("draft-load") || storageMessages.has("draft-clear") ? '<button id="discard-draft">Discard unfinished reading</button>' : ''}
       <div class="landing-tiles">
       <button class="landing-tile landing-tile--new" id="tile-new">
-        <span class="landing-tile-icon" aria-hidden="true">✦</span>
+        <span class="landing-tile-icon landing-icon-new" aria-hidden="true"></span>
         <span class="landing-tile-copy">
           <span class="landing-tile-title">New Reading</span>
           <span class="landing-tile-subtitle">Ask a question and draw your cards</span>
         </span>
       </button>
-      <button class="landing-tile landing-tile--history${hasReadings ? "" : " landing-tile--dim"}" id="tile-history">
-        <span class="landing-tile-icon" aria-hidden="true">◈</span>
+      <button class="landing-tile landing-tile--new" id="tile-practice">
+        <span class="landing-tile-icon landing-icon-practice" aria-hidden="true"></span>
         <span class="landing-tile-copy">
-          <span class="landing-tile-title">Review Readings</span>
+          <span class="landing-tile-title">Practice Query</span>
+          <span class="landing-tile-subtitle">Practise with a fictional querent and question</span>
+        </span>
+      </button>
+      <button class="landing-tile landing-tile--history${hasReadings ? "" : " landing-tile--dim"}" id="tile-history">
+        <span class="landing-tile-icon landing-icon-history" aria-hidden="true"></span>
+        <span class="landing-tile-copy">
+          <span class="landing-tile-title">History</span>
           <span class="landing-tile-subtitle">${hasReadings ? `${appState.readings.length} reading${appState.readings.length !== 1 ? "s" : ""} saved` : "No readings yet"}</span>
         </span>
       </button>
       <button class="landing-tile landing-tile--browse" id="tile-browse">
-        <span class="landing-tile-icon" aria-hidden="true">❖</span>
+        <span class="landing-tile-icon landing-icon-browse" aria-hidden="true"></span>
         <span class="landing-tile-copy">
           <span class="landing-tile-title">Browse Cards</span>
           <span class="landing-tile-subtitle">Explore your decks card by card</span>
@@ -497,7 +595,34 @@ function renderHome() {
 }
 
 function bindHome() {
+  document.getElementById("discard-draft")?.addEventListener("click", () => {
+    if (!window.confirm("Discard the unfinished reading? This cannot be undone.")) return;
+    abandonDraft("Unfinished reading could not be discarded from browser storage. Allow storage and retry Discard.");
+    storageMessages.delete("draft-load");
+    renderCurrentRoute();
+  });
+  document.getElementById("resume-draft")?.addEventListener("click", () => {
+    const checked = validateDraft(unfinished, appState.decks);
+    if (!checked) {
+      reportStorage("draft-load", { ok: false }, "Unfinished reading is invalid or unsupported. Discard it to start again.");
+      return;
+    }
+    draftWriter.cancel();
+    pendingStart = null;
+    closeSharedViewer(false);
+    const { version, origin, stage, ...draft } = checked.snapshot;
+    appState.draft = draft;
+    practiceSession = origin === "practice";
+    draftActive = true;
+    startedReadingIdentity = stage === "draw" ? readingRuntimeIdentity(draft) : null;
+    lastDraftObservation = JSON.stringify(draftSnapshot(draft, origin, stage));
+    resumingDraft = stage === "setup";
+    if (checked.unavailable) storageMessages.set("draft-deck", "The unfinished reading's deck is unavailable. Your question is preserved. Choose an available deck and select or draw cards again; no cards were substituted.");
+    else storageMessages.delete("draft-deck");
+    navigate(stage === "draw" ? APP_ROUTES.DRAW : practiceSession ? APP_ROUTES.PRACTICE : APP_ROUTES.NEW, false);
+  });
   document.getElementById("tile-new")?.addEventListener("click", () => navigate(APP_ROUTES.NEW));
+  document.getElementById("tile-practice")?.addEventListener("click", () => navigate(APP_ROUTES.PRACTICE));
   document.getElementById("tile-history")?.addEventListener("click", () => navigate(APP_ROUTES.HISTORY));
   document.getElementById("tile-browse")?.addEventListener("click", () => navigate(APP_ROUTES.BROWSE));
 }
@@ -539,6 +664,7 @@ function renderNew() {
     title: "New Reading",
     body: `
       <div id="setup-validation" role="status" aria-live="polite">${validation.errors.map(escapeHtml).join(" ")}</div>
+      ${appState.decks.length ? "" : '<p role="status">No published decks are available. Connect and reload, or ask the developer to check the deck catalog and assets.</p>'}
       <div class="home-step" id="home-step-question">
         <label class="home-question-label">
           <textarea id="question" aria-describedby="setup-validation" rows="2" placeholder="${escapeHtml(QUESTION_PLACEHOLDER)}">${escapeHtml(appState.draft.question)}</textarea>
@@ -566,6 +692,7 @@ function renderNew() {
 
       <div class="home-step${showDraw ? "" : " step-hidden"}" id="home-step-draw">
         <div class="button-row">
+          ${appState.draft.drawnCards.length ? `<p>Starting again replaces the current cards and interpretation.</p>${startedReadingIdentity === readingRuntimeIdentity(appState.draft) ? '<button id="return-reading" type="button" class="secondary">Return to reading</button>' : ''}` : ''}
           <button id="start-draw" type="button" aria-describedby="setup-validation${isChosen ? " chosen-availability" : ""}"${!validation.valid ? " disabled" : ""}>${isChosen ? "Start reading" : "Draw cards"}</button>
         </div>
       </div>
@@ -601,8 +728,9 @@ function bindNew() {
   };
 
   const startDraw = async () => {
+    appState.draft.question = questionInput.value || "";
     updateValidation();
-    if (pendingStart || parseRoute(window.location.pathname).name !== "new"
+    if (pendingStart || !["new", "practice"].includes(parseRoute(window.location.pathname).name)
       || !validateReadingSetup(appState.draft, appState.decks).valid) return;
     const setupIdentity = () => JSON.stringify([
       appState.draft.selectionMode, appState.draft.deckId, appState.draft.cardCount,
@@ -614,7 +742,7 @@ function bindNew() {
     pendingStart = request;
     try {
       await cacheDeckAssets(appState.draft.deckId);
-      if (pendingStart !== request || parseRoute(window.location.pathname).name !== "new"
+      if (pendingStart !== request || !["new", "practice"].includes(parseRoute(window.location.pathname).name)
         || appState.draft.selectionMode !== mode
         || !validateReadingSetup(appState.draft, appState.decks).valid
         || (mode === "choose" && setupIdentity() !== identity)) return;
@@ -633,6 +761,7 @@ function bindNew() {
       appState.draft.interpretationText = buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed);
       appState.draft.interpretationDirty = false;
       startedReadingIdentity = readingRuntimeIdentity(appState.draft);
+      scheduleDraft();
       drawEntranceDone = false;
       navigate(APP_ROUTES.DRAW);
     } finally {
@@ -791,21 +920,18 @@ function bindNew() {
     updateSteps();
   });
 
-  questionInput?.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    appState.draft.question = questionInput.value || "";
-    questionInput.blur();
-    const deckStepHidden = document.getElementById("home-step-deck")?.classList.contains("step-hidden");
-    if (deckStepHidden && appState.draft.question.length > 0) {
-      updateSteps();
-    } else {
-      return startDraw();
-    }
-  });
+  // Enter and Shift+Enter retain the textarea's native newline behavior.
 
   const bindDeckControls = () => document.querySelectorAll(".deck-tile").forEach((el) => {
     el.setAttribute("aria-describedby", "setup-validation");
+    el.addEventListener("keydown", (event) => {
+      const direction = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!direction) return; // Native Enter/Space activation still selects, never starts.
+      event.preventDefault();
+      const tiles = Array.from(document.querySelectorAll(".deck-tile"));
+      // Follow DOM order in either axis; clamp rather than wrap at the ends.
+      tiles[Math.max(0, Math.min(tiles.length - 1, tiles.indexOf(el) + direction))]?.focus();
+    });
     el.addEventListener("click", () => {
       const deckId = el.getAttribute("data-deck-id");
       if (!deckId) return;
@@ -847,6 +973,9 @@ function bindNew() {
     });
   });
 
+  document.getElementById("return-reading")?.addEventListener("click", () => {
+    if (startedReadingIdentity === readingRuntimeIdentity(appState.draft)) navigate(APP_ROUTES.DRAW, false);
+  });
   document.getElementById("start-draw")?.addEventListener("click", startDraw);
 
   const deckMarkup = () => appState.decks.map((deck) => renderDeckTile(deck, {
@@ -896,8 +1025,7 @@ function bindNew() {
 }
 
 function renderBrowse() {
-  const browseBackHref = appState.browse.stage === "spread" ? APP_ROUTES.BROWSE : "/";
-  if (appState.browse.stage === "spread" && !appState.browse.deckId) {
+  if (appState.browse.stage === "spread" && !appState.decks.some(deck => deck.id === appState.browse.deckId)) {
     appState.browse.stage = "select";
   }
 
@@ -910,13 +1038,14 @@ function renderBrowse() {
     })).join("");
 
     return renderPagePanel({
-      backHref: browseBackHref,
+      backHref: "/",
       title: "Browse Cards",
       subtitle: "Choose a deck first, then open any card and move through the pack.",
       body: `
         <div class="browse-select-intro">
           <p class="home-step-eyebrow">Choose a deck</p>
           ${renderMetaLine([`${appState.decks.length} decks available`])}
+          ${appState.decks.length ? "" : '<p>No published decks are available. Connect and reload, or ask the developer to check the deck catalog and assets.</p>'}
         </div>
         <div class="deck-tiles deck-tiles--browse deck-tiles--catalog" role="group" aria-label="Deck selection">${deckTiles}</div>
       `,
@@ -930,7 +1059,7 @@ function renderBrowse() {
   const card = cards[idx];
 
   return renderPagePanel({
-    backHref: browseBackHref,
+    backHref: null,
     title: "Browse Cards",
     body: `
       <div class="browse-stage-header">
@@ -1034,7 +1163,7 @@ function renderDraw() {
   }
 
   return `${renderPagePanel({
-    backHref: "/new",
+    backHref: practiceSession ? APP_ROUTES.PRACTICE : APP_ROUTES.NEW,
     title: appState.draft.question || "Draw Cards",
     panelClass: "draw-panel",
     body: `
@@ -1058,6 +1187,8 @@ function renderDraw() {
         <textarea id="interpretation">${escapeHtml(appState.draft.interpretationText)}</textarea>
       </label>
       <div class="button-row">
+        <button id="edit-setup" class="secondary">Edit setup</button>
+        <button id="fresh-reading" class="secondary">Start new reading</button>
         <button id="save-reading">Save Reading</button>
       </div>
       ${appState.network === "offline" ? "<p class='muted'>Saving stays local while offline. Sharing depends on the apps available on your device and may still need a connection.</p>" : ""}
@@ -1081,6 +1212,8 @@ function syncInterpretationDraft() {
 }
 
 function bindDraw() {
+  document.getElementById("edit-setup")?.addEventListener("click", () => navigate(practiceSession ? APP_ROUTES.PRACTICE : APP_ROUTES.NEW, false));
+  document.getElementById("fresh-reading")?.addEventListener("click", () => navigate(practiceSession ? APP_ROUTES.PRACTICE : APP_ROUTES.NEW));
   const updateDrawRevealInstruction = () => {
     const hint = document.querySelector(".draw-reveal-instruction");
     if (!hint) return;
@@ -1131,13 +1264,17 @@ function bindDraw() {
   document.getElementById("interpretation")?.addEventListener("input", (e) => {
     appState.draft.interpretationText = e.target.value;
     appState.draft.interpretationDirty = true;
-  });
+    scheduleDraft();  });
   document.getElementById("save-reading")?.addEventListener("click", () => {
     const reading = createReadingFromDraft(appState.draft, deckLabel);
+    const readings = [reading, ...appState.readings];
+    if (!reportStorage("save-reading", storage.saveReadings(readings),
+      "Reading could not be saved. Your cards and interpretation are unchanged. Free browser storage or allow site storage, then retry Save Reading.")) return;
+    abandonDraft("Reading was saved, but its unfinished draft could not be removed. Allow storage, then use Discard on Home to remove the stale draft.");
+    startedReadingIdentity = null;
     closeSharedViewer(false);
-    appState.readings.unshift(reading);
-    storage.saveReadings(appState.readings);
-    navigate(`/reading/${reading.id}`);
+    appState.readings = readings;
+    navigate(`/reading/${encodeURIComponent(reading.id)}`);
   });
 
   bindBackButton();
@@ -1181,6 +1318,7 @@ function renderCardViewerOverlay({
 }
 
 function openSharedViewer(kind, index, readingId = "") {
+  if (appState.viewer.kind === null) restoreViewerFocus = captureDialogReturnFocus(document);
   appState.viewer.kind = kind;
   appState.viewer.index = index;
   appState.viewer.readingId = readingId;
@@ -1191,7 +1329,12 @@ function closeSharedViewer(shouldRender = true) {
   appState.viewer.kind = null;
   appState.viewer.index = null;
   appState.viewer.readingId = "";
+  disposeViewerDialog?.({ restore: false });
+  disposeViewerDialog = null;
+  const restore = restoreViewerFocus;
+  restoreViewerFocus = null;
   if (shouldRender) renderCurrentRoute(true);
+  restore?.();
 }
 
 function getSharedViewerContext() {
@@ -1276,7 +1419,7 @@ function animateCardsEntrance() {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   document.querySelectorAll(".card-slot").forEach((el, i) => {
     el.classList.add("entering");
-    el.style.animationDelay = `${i * 80}ms`;
+    el.style.setProperty("--entrance-index", String(i));
   });
 }
 
@@ -1292,10 +1435,7 @@ function queueResponsiveStripSync() {
 
 function syncResponsiveStripLayouts() {
   applyResponsiveStripLayout(document.querySelector(".draw-cards"), ".card-slot:not(.card-slot--empty)", {
-    maxItemWidth: 220,
-    minItemWidth: 84,
-    maxOverlapRatio: 0.25,
-    maxGap: 16,
+    ...stripPolicy.draw,
     widthVar: "--responsive-card-width",
     overlapVar: "--responsive-card-overlap",
     gapVar: "--responsive-card-gap",
@@ -1303,10 +1443,7 @@ function syncResponsiveStripLayouts() {
 
   document.querySelectorAll(".journal-thumbs").forEach((container) => {
     applyResponsiveStripLayout(container, ".journal-thumb", {
-      maxItemWidth: 50,
-      minItemWidth: 34,
-      maxOverlapRatio: 0.25,
-      maxGap: 8,
+      ...stripPolicy.journal,
       widthVar: "--journal-thumb-size",
       overlapVar: "--journal-thumb-overlap",
       gapVar: "--journal-thumb-gap",
@@ -1344,6 +1481,7 @@ function bindSharedViewerOverlay() {
       if (idx === null) return;
       appState.draft.revealed[idx] = true;
       syncInterpretationDraft();
+      scheduleDraft();
       renderCurrentRoute(true);
     },
     onClose: () => closeSharedViewer(true),
@@ -1355,6 +1493,11 @@ function bindCardViewerOverlay({ onFlip, onClose, onShift }) {
   const backdrop = document.getElementById("card-viewer-backdrop");
   const figure = document.getElementById("card-viewer-figure");
   if (!backdrop || !figure) return;
+  disposeViewerDialog = activateDialog(backdrop, {
+    onClose,
+    initialFocus: document.getElementById("card-viewer-flip") || document.getElementById("card-viewer-identity"),
+    restoreFocus: () => restoreViewerFocus?.(),
+  });
 
   document.getElementById("card-viewer-flip")?.addEventListener("click", (event) => {
     event.preventDefault();
@@ -1459,7 +1602,7 @@ function renderReading(readingId) {
   const deckName = escapeHtml(reading.deckLabel || deckLabel(reading.deckId));
   const date = new Date(reading.createdAt).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const time = new Date(reading.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  const interpretation = (reading.interpretation || "").trim();
+  const interpretation = reading.interpretation || "";
 
   return renderPagePanel({
     backHref: "/history",
@@ -1474,9 +1617,11 @@ function renderReading(readingId) {
         interactiveAttribute: "data-reading-card",
         gridClass: "reading-detail-cards",
       })}
-      ${interpretation
-        ? `<div class="reading-detail-interpretation"><p>${escapeHtml(interpretation).replace(/\n/g, "<br>")}</p></div>`
-        : ""}
+      <p>Created: ${escapeHtml(reading.createdAt)}</p>
+      ${(reading.editTimestamps || []).map(date => `<p>Edited: ${escapeHtml(date)}</p>`).join('')}
+      ${savedEditor?.id === reading.id
+        ? `<label>Interpretation<textarea id="saved-interpretation"></textarea></label><div class="button-row"><button id="save-interpretation">Save changes</button><button id="cancel-interpretation" class="secondary">Cancel</button></div>`
+        : `<div class="reading-detail-interpretation"><p>${escapeHtml(interpretation).replace(/\r\n|\r|\n/g, "<br>")}</p></div><button id="edit-interpretation" class="secondary">Edit interpretation</button>`}
       <div class="button-row">
         <button id="share-reading" class="secondary">Share Reading</button>
       </div>
@@ -1495,6 +1640,31 @@ function bindReading() {
       openSharedViewer("reading", idx, reading.id);
       renderCurrentRoute(true);
     });
+  });
+
+  const editor = document.getElementById('saved-interpretation');
+  if (editor && savedEditor) {
+    editor.value = savedEditor.text;
+    editor.addEventListener('beforeinput', event => {
+      savedEditor.reconciler.beforeInput({ selectionStart: editor.selectionStart, selectionEnd: editor.selectionEnd, inputType: event.inputType });
+    });
+    editor.addEventListener('input', () => { savedEditor.text = savedEditor.reconciler.input(editor.value); });
+  }
+  document.getElementById('edit-interpretation')?.addEventListener('click', () => {
+    savedEditor = { id: reading.id, original: reading.interpretation, text: reading.interpretation, reconciler: createInterpretationEditor(reading.interpretation) };
+    renderCurrentRoute(true);
+    document.getElementById('saved-interpretation')?.focus();
+  });
+  document.getElementById('cancel-interpretation')?.addEventListener('click', () => {
+    if (!discardSavedEditor()) return;
+    renderCurrentRoute(true);
+  });
+  document.getElementById('save-interpretation')?.addEventListener('click', () => {
+    const result = saveInterpretation(appState.readings, reading.id, savedEditor.text, next => storage.saveReadings(next));
+    if (!reportStorage('edit-reading', result, 'Changes could not be saved. Your input is retained; allow storage or free space and retry.')) return;
+    appState.readings = result.readings;
+    savedEditor = null;
+    renderCurrentRoute(true);
   });
 
   document.getElementById("share-reading")?.addEventListener("click", () => {
@@ -1526,35 +1696,7 @@ function renderHistory() {
     ...appState.decks.map((d) => `<option value="${d.id}" ${d.id === appState.historyFilter.deckId ? "selected" : ""}>${escapeHtml(d.label)}</option>`),
   ].join("");
 
-  const list = filteredReadings().length > 0
-    ? filteredReadings().map((r) => {
-      const thumbs = r.cards.slice(0, 4).map((card) => {
-        const src = card.imagePath || deckById(r.deckId)?.cardback || "";
-        const alt = card.imagePath ? escapeHtml(card.name) : "";
-        return src ? `<img class="journal-thumb" src="${escapeHtml(src)}" alt="${alt}" loading="lazy" />` : "";
-      }).join("");
-
-      const excerpt = (r.interpretation || "").trim();
-      const deckName = escapeHtml(r.deckLabel || deckLabel(r.deckId));
-      const dateStr = new Date(r.createdAt).toLocaleDateString();
-
-      return `
-        <li>
-          <div class="reading-journal-card" data-reading-id="${r.id}">
-            ${thumbs ? `<div class="journal-thumbs" data-responsive-strip="history">${thumbs}</div>` : ""}
-            <h3 class="journal-question">${escapeHtml(r.question)}</h3>
-            ${excerpt ? `<p class="journal-excerpt">${escapeHtml(excerpt)}</p>` : ""}
-            <div class="journal-meta">
-              <span class="journal-deck-badge">${deckName}</span>
-              <span class="journal-date">${dateStr}</span>
-            </div>
-            <button class="journal-delete" data-delete-reading-id="${r.id}" aria-label="Delete reading" title="Delete reading">
-              <img src="/icons/cancelled-svgrepo-com.svg" alt="" />
-            </button>
-          </div>
-        </li>`;
-    }).join("")
-    : "<li class='muted'>No readings match this filter.</li>";
+  const list = renderHistoryList();
 
   return renderPagePanel({
     backHref: "/",
@@ -1574,8 +1716,67 @@ function renderHistory() {
   });
 }
 
+function renderHistoryList() {
+  return filteredReadings().length > 0
+    ? filteredReadings().map((r) => {
+      const thumbs = r.cards.slice(0, 4).map((card) => {
+        const src = card.imagePath || deckById(r.deckId)?.cardback || "";
+        const alt = card.imagePath ? escapeHtml(card.name) : "";
+        const cardback = deckById(r.deckId)?.cardback || "";
+        return src ? `<img class="journal-thumb" src="${escapeHtml(src)}" data-history-cardback="${escapeHtml(cardback)}" data-history-fallback="${!card.imagePath}" alt="${alt}" loading="lazy" />` : `<span class="journal-thumb" aria-hidden="true"></span>`;
+      }).join("");
+
+      const excerpt = Array.from((r.interpretation || "").trim()).slice(0, 120).join("");
+      const deckName = escapeHtml(r.deckLabel || deckLabel(r.deckId));
+      const dateStr = new Date(r.createdAt).toLocaleDateString();
+
+      return `
+        <li>
+          <div class="reading-journal-card">
+          <a data-reading-id="${escapeHtml(r.id)}" href="/reading/${escapeHtml(encodeURIComponent(r.id))}">
+            ${thumbs ? `<div class="journal-thumbs" data-responsive-strip="history">${thumbs}</div>` : ""}
+            <h3 class="journal-question">${escapeHtml(r.question)}</h3>
+            ${excerpt ? `<p class="journal-excerpt">${escapeHtml(excerpt)}</p>` : ""}
+            <div class="journal-meta">
+              <span class="journal-deck-badge">${deckName}</span>
+              <span class="journal-date">${dateStr}</span>
+            </div>
+          </a>
+            <button class="journal-delete" data-delete-reading-id="${escapeHtml(r.id)}" aria-label="Delete reading" title="Delete reading">
+              <img src="/icons/cancelled-svgrepo-com.svg" alt="" />
+            </button>
+          </div>
+        </li>`;
+    }).join("")
+    : "<li class='muted'>No readings match this filter.</li>";
+
+}
+
+let historyImageErrorsBound = false;
+
+function handleHistoryImageError(event) {
+  const image = event.target;
+  if (!image?.classList?.contains("journal-thumb") || !image.getAttribute("data-history-fallback")) return;
+  const cardback = image.getAttribute("data-history-cardback");
+  if (image.getAttribute("data-history-fallback") === "false" && cardback) {
+    image.setAttribute("data-history-fallback", "true");
+    image.setAttribute("alt", "");
+    image.setAttribute("src", cardback);
+  } else {
+    const placeholder = document.createElement("span");
+    placeholder.className = "journal-thumb";
+    placeholder.setAttribute("aria-hidden", "true");
+    image.replaceWith(placeholder);
+  }
+}
+
 function bindHistory() {
   bindBackButton();
+  // Errors do not bubble. One native capture listener survives subtree renders.
+  if (!historyImageErrorsBound) {
+    document.addEventListener("error", handleHistoryImageError, true);
+    historyImageErrorsBound = true;
+  }
 
   document.getElementById("history-search")?.addEventListener("input", (e) => {
     appState.historyFilter.search = e.target.value;
@@ -1585,9 +1786,15 @@ function bindHistory() {
     appState.historyFilter.deckId = e.target.value;
     renderCurrentRoute(true);
   });
+  bindHistoryEntries();
+}
+
+function bindHistoryEntries() {
   document.querySelectorAll("[data-reading-id]").forEach((el) => {
-    el.addEventListener("click", () => {
-      navigate(`/reading/${el.getAttribute("data-reading-id")}`);
+    el.addEventListener("click", (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
+      event.preventDefault();
+      navigate(`/reading/${encodeURIComponent(el.getAttribute("data-reading-id"))}`);
     });
   });
   document.querySelectorAll("[data-delete-reading-id]").forEach((el) => {
@@ -1599,8 +1806,10 @@ function bindHistory() {
       const label = reading ? `"${reading.question || "(untitled)"}"` : "this reading";
       const confirmed = window.confirm(`Delete ${label} from history?`);
       if (!confirmed) return;
-      appState.readings = appState.readings.filter((r) => r.id !== readingId);
-      storage.saveReadings(appState.readings);
+      const readings = appState.readings.filter((r) => r.id !== readingId);
+      if (!reportStorage("delete-reading", storage.saveReadings(readings),
+        "Reading could not be deleted. History is unchanged. Allow browser storage or free space, then retry Delete.")) return;
+      appState.readings = readings;
       renderCurrentRoute(true);
     });
   });
@@ -1616,16 +1825,16 @@ function renderSettings() {
     subtitle: "Defaults, offline controls, and deck management in one place.",
     panelClass: "settings-panel",
     body: `
+      <div class="settings-sections settings-sections--info">
+        ${renderSettingsChecklist("Install & Offline Help", [
+          "<strong>iOS:</strong> Share -> Add to Home Screen",
+          "<strong>Android:</strong> Add to Home Screen from browser menu",
+          "<strong>Desktop:</strong> Use browser install option",
+          "<strong>Offline:</strong> Existing readings can be saved to file offline; sharing depends on the apps available on your device and may still need a connection.",
+        ])}
+      </div>
       <section class="settings-controls-card">
         <div class="settings-summary">
-          <article class="settings-summary-card">
-            <span class="settings-summary-label">Default deck</span>
-            <strong>${escapeHtml(deckLabel(appState.defaults.deckId))}</strong>
-          </article>
-          <article class="settings-summary-card">
-            <span class="settings-summary-label">Default spread</span>
-            <strong>${appState.defaults.cardCount} cards</strong>
-          </article>
           <article class="settings-summary-card">
             <span class="settings-summary-label">Cached decks</span>
             <strong>${cachedCount} / ${appState.decks.length}</strong>
@@ -1645,6 +1854,13 @@ function renderSettings() {
           <button id="share-archive" class="secondary">Share Archive</button>
         </div>
       </section>
+      <section class="settings-controls-card">
+        <h3>Restore legacy JSON readings</h3>
+        <label>Version 1.0 reading or archive file
+          <input id="import-readings" type="file" accept=".json,application/json">
+        </label>
+        <div id="import-preview" aria-live="polite"></div>
+      </section>
       <section class="settings-deck-library">
         <div class="settings-block-header">
           <div>
@@ -1658,19 +1874,13 @@ function renderSettings() {
         </div>
       </section>
       <div class="settings-sections settings-sections--info">
-        ${renderSettingsChecklist("Install & Offline Help", [
-          "<strong>iOS:</strong> Share -> Add to Home Screen",
-          "<strong>Android:</strong> Add to Home Screen from browser menu",
-          "<strong>Desktop:</strong> Use browser install option",
-          "<strong>Offline:</strong> Existing readings can be saved to file offline; sharing depends on the apps available on your device and may still need a connection.",
-        ])}
-        ${renderSettingsChecklist("Add a New Deck", [
+        ${renderSettingsChecklist("Publish a Deck (Developers)", [
           "<strong>1. Create the folder:</strong> add <code>web/decks/&lt;deck-id&gt;/</code>, using lowercase kebab-case for the deck id.",
           "<strong>2. Add the manifest:</strong> create <code>web/decks/&lt;deck-id&gt;/&lt;deck-id&gt;.json</code>.",
           "<strong>3. Fill in the deck details:</strong> include <code>menuName</code>, <code>description</code>, <code>license</code>, <code>attribution</code>, optional <code>url</code>, and a <code>cards</code> array.",
           "<strong>4. List the cards:</strong> each card entry must include <code>filename</code> and can also include <code>index</code> and <code>name</code>.",
           "<strong>5. Add the images:</strong> place all referenced card images in that same folder and add a <code>cardback.jpg</code> file.",
-          "<strong>6. Reload the app:</strong> the new deck will be discovered automatically after refresh.",
+          "<strong>6. Publish the catalog:</strong> run <code>npm run decks:generate</code> and <code>npm run decks:check</code>, then deploy the catalog and all deck assets together. Reload the app to see the published deck. This is a developer operation, not an in-app upload.",
         ])}
         ${renderSettingsChecklist("Licenses & Attribution", [
           "<strong>Icons:</strong> Industrial Sharp UI Icons by Siemens (MIT License).",
@@ -1684,15 +1894,41 @@ function renderSettings() {
 
 function bindSettings() {
   bindBackButton();
+  readingImporter = createReadingImportController({
+    getReadings: () => appState.readings,
+    saveReadings: (readings) => storage.saveReadings(readings),
+    setReadings: (readings) => { appState.readings = readings; },
+    active: () => parseRoute(window.location.pathname).name === "settings",
+    show: ({ message, plan, pending }) => {
+      const region = document.getElementById("import-preview");
+      if (!region) return;
+      region.innerHTML = plan
+        ? `<p>${plan.added.length} to add; ${plan.identical.length} identical; ${plan.conflicts.length} conflicting (not imported).</p>
+          <ul>${pending.map((reading) => `<li>${escapeHtml(reading.question)}</li>`).join("")}</ul>
+          <div class="button-row"><button id="confirm-import">Confirm import</button><button id="cancel-import" class="secondary">Cancel</button></div>`
+        : `<p>${escapeHtml(message || "")}</p>`;
+      document.getElementById("confirm-import")?.addEventListener("click", () => readingImporter.confirm());
+      document.getElementById("cancel-import")?.addEventListener("click", () => { readingImporter.cancel(); region.textContent = "Import cancelled."; });
+    },
+  });
+  document.getElementById("import-readings")?.addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
+    if (file) void readingImporter.select(file);
+    else readingImporter.cancel();
+    event.target.value = "";
+  });
 
   document.getElementById("save-defaults")?.addEventListener("click", () => {
-    appState.defaults = {
+    const defaults = {
       deckId: document.getElementById("default-deck").value,
       cardCount: clampCardCount(document.getElementById("default-count").value),
     };
-    storage.saveDefaults(appState.defaults);
-    appState.draft.deckId = appState.defaults.deckId;
-    appState.draft.cardCount = appState.defaults.cardCount;
+    const result = storage.saveDefaults(defaults);
+    if (result.ok) storageMessages.delete("load-defaults");
+    if (!reportStorage("save-defaults", result,
+      "Defaults could not be saved. Your selections are unchanged. Allow browser storage or free space, then retry Save Defaults.")) return;
+    appState.defaults = defaults;
+    pendingSetupDefaults = { ...defaults };
   });
   document.getElementById("clear-cache")?.addEventListener("click", async () => {
     await clearDeckCache();
@@ -1718,8 +1954,11 @@ async function cacheDeckAssets(deckId) {
   renderCurrentRoute(true);
   try {
     await cacheDeckForOffline(deck, appState.deckDefinitions);
+    if (!(await findCachedDeckIds([deck])).has(deckId)) {
+      throw new Error("Deck catalog or required assets are unavailable offline.");
+    }
     appState.cachedDeckIds.add(deckId);
-    storage.saveCachedDecks([...appState.cachedDeckIds]);
+    saveCacheMetadata([...appState.cachedDeckIds]);
     appState.deckCacheStatus[deckId] = "cached";
   } catch (_) {
     appState.deckCacheStatus[deckId] = "error";
@@ -1731,13 +1970,14 @@ async function clearDeckCache() {
     await caches.delete(DECK_CACHE_NAME);
   }
   appState.cachedDeckIds = new Set();
-  storage.saveCachedDecks([]);
+  saveCacheMetadata([]);
   for (const deck of appState.decks) {
     appState.deckCacheStatus[deck.id] = "not-cached";
   }
 }
 
 function openShareSheet(params) {
+  closeActiveShareSheet?.();
   const { kind } = params;
   const isArchive = kind === "archive";
 
@@ -1746,12 +1986,13 @@ function openShareSheet(params) {
   if (!isArchive) {
     body = `
       <div class="share-backdrop" id="share-backdrop">
-        <section class="share-modal">
+        <section class="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
           <div class="share-modal-header">
-            <h3>Share Reading</h3>
+            <h3 id="share-dialog-title">Share Reading</h3>
             <button class="share-close-btn" data-share="close" type="button" aria-label="Close">&#215;</button>
           </div>
-          <div class="share-preview-controls" role="tablist" aria-label="Share preview format">
+          <p class="share-how-label">Preview only — choose a format below. Use Share as to send or save.</p>
+          <div class="share-preview-controls" role="tablist" aria-label="Preview only: share format">
             <button class="secondary preview-mode-btn selected" type="button" data-preview-mode="message">Message</button>
             <button class="secondary preview-mode-btn" type="button" data-preview-mode="email">Email</button>
             <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-text">Text</button>
@@ -1760,7 +2001,7 @@ function openShareSheet(params) {
           <div class="share-preview-frame" id="share-preview-frame">
             <p class="muted">Preparing preview…</p>
           </div>
-          <hr class="separator" style="margin:0">
+          <hr class="separator share-zero-margin">
           <div>
             <p class="share-how-label">Share as</p>
             <div class="share-actions">
@@ -1769,7 +2010,7 @@ function openShareSheet(params) {
               <button data-share="message">Send as Message</button>
               <a class="button share-email-link" data-email-link>Send as email</a>
             </div>
-            <p class='muted' style='margin-top:0.5rem;font-size:0.87rem'>Sharing opens your device's share options. Sending may still depend on the app you choose and your connection.</p>
+            <p class='muted share-device-note'>Sharing opens your device's share options. Sending may still depend on the app you choose and your connection.</p>
           </div>
         </section>
       </div>
@@ -1777,21 +2018,22 @@ function openShareSheet(params) {
   } else {
     const archiveOptions = appState.readings.map((reading) => `
         <label class="archive-option">
-          <input type="checkbox" data-archive-reading-id="${reading.id}" checked />
+          <input type="checkbox" data-archive-reading-id="${escapeHtml(reading.id)}" checked />
           <span>${escapeHtml(new Date(reading.createdAt).toLocaleDateString())} • ${escapeHtml(reading.question || "(untitled)")}</span>
         </label>
       `).join("");
 
     body = `
       <div class="share-backdrop" id="share-backdrop">
-        <section class="share-modal">
+        <section class="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
           <div class="share-modal-header">
-            <h3>Share Archive</h3>
+            <h3 id="share-dialog-title">Share Archive</h3>
             <button class="share-close-btn" data-share="close" type="button" aria-label="Close">&#215;</button>
           </div>
-          <p class="muted" style="margin:0">Choose one or more readings, then select how to share.</p>
-          <p class='muted' style='margin:0;font-size:0.87rem'>Sharing opens your device's share options. Sending may still depend on the app you choose and your connection.</p>
-          <div class="share-preview-controls" role="tablist" aria-label="Share preview format">
+          <p class="muted share-zero-margin">Choose one or more readings, then select how to share.</p>
+          <p class='muted share-device-note share-zero-margin'>Sharing opens your device's share options. Sending may still depend on the app you choose and your connection.</p>
+          <p class="share-how-label">Preview only — choose a format below. Use Share as to send or save.</p>
+          <div class="share-preview-controls" role="tablist" aria-label="Preview only: share format">
             <button class="secondary preview-mode-btn selected" type="button" data-preview-mode="message">Message</button>
             <button class="secondary preview-mode-btn" type="button" data-preview-mode="email">Email</button>
             <button class="secondary preview-mode-btn" type="button" data-preview-mode="save-text">Text</button>
@@ -1839,11 +2081,20 @@ function openShareSheet(params) {
 
   let closed = false;
   let selectionRevision = 0;
+  let disposeShareDialog;
   function closeSheet() {
+    if (closed) return;
     closed = true;
     ++previewRequest;
     backdrop.remove();
+    disposeShareDialog?.();
+    if (closeActiveShareSheet === closeSheet) closeActiveShareSheet = null;
   }
+  closeActiveShareSheet = closeSheet;
+  disposeShareDialog = activateDialog(backdrop.querySelector(".share-modal"), {
+    onClose: closeSheet,
+    initialFocus: backdrop.querySelector('[data-share="close"]'),
+  });
 
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop) closeSheet();

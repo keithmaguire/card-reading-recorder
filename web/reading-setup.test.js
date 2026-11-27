@@ -2,7 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
+import { activateDialog, captureDialogReturnFocus } from './dialog-lifecycle.js';
 import * as core from "./app-core.js";
+import { draftSnapshot, validateDraft, createDraftWriter } from "./unfinished-draft.js";
+import { createReadingStorage } from "./reading-storage.js";
+import { createReadingImportController } from "./reading-import.js";
+import { DECK_CACHE_NAME } from "./deck-cache.js";
+import { saveInterpretation, createInterpretationEditor } from './saved-interpretation.js';
 import { renderCardGrid } from "./app-ui.js";
 import { validateReadingSetup } from "./reading-validation.js";
 import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "./chosen-cards-ui.js";
@@ -20,12 +26,261 @@ const source = readFileSync(new URL("./app.js", import.meta.url), "utf8")
   .replace(/^import[\s\S]*?from ["'][^"']+["'];\n/gm, "")
   .replace(/\nbootstrap\(\);\s*$/, "\n");
 
+test("unfinished draw resumes only via Home, preserves cards/edits, save cancels stale writes", async () => {
+  const h = setup({ realPanel: true });
+  h.run(`appState.decks[0].cards.forEach((c) => { c.filename = c.id + '.jpg'; c.imagePath = '/decks/deck/' + c.filename; }); navigate('/new');`);
+  await h.ready();
+  await h.get('start-draw').emit('click');
+  h.get('interpretation').value = 'Unfinished edit';
+  await h.get('interpretation').emit('input');
+  h.run("scheduleDraft(); draftWriter.flush(); navigate('/');");
+  const stored = h.stored.get('card_reader_unfinished');
+  const cards = JSON.parse(stored).drawnCards;
+  h.run("draftActive = false; startedReadingIdentity = null; appState.draft = { ...createReadingDraft(), drawnCards: [], revealed: {}, interpretationText: '', interpretationDirty: false }; unfinished = JSON.parse(" + JSON.stringify(stored) + "); renderCurrentRoute();");
+  assert.equal(h.run('startedReadingIdentity'), null);
+  await h.get('resume-draft').emit('click');
+  assert.equal(h.run('window.location.pathname'), '/draw');
+  assert.equal(h.get('interpretation').value, 'Unfinished edit');
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify(appState.draft.drawnCards)')), cards);
+  h.run('scheduleDraft()');
+  await h.get('save-reading').emit('click');
+  h.run('draftWriter.flush()');
+  assert.equal(h.stored.has('card_reader_unfinished'), false);
+  assert.equal(JSON.parse(h.stored.get('card_reader_readings'))[0].interpretation, 'Unfinished edit');
+});
+
+test('unavailable deck resumes question in setup without replacement cards; malformed draft rejected', async () => {
+  const h = setup({ realPanel: true });
+  h.run(`unfinished = draftSnapshot({ ...appState.draft, question: 'Keep this question', deckId: 'missing' }, 'ordinary', 'setup'); navigate('/');`);
+  await h.get('resume-draft').emit('click');
+  assert.equal(h.get('question').value, 'Keep this question');
+  assert.equal(h.run('appState.draft.drawnCards.length'), 0);
+  assert.match(h.get('storage-feedback').textContent, /unavailable/);
+  h.run("unfinished = { version: 99 }; navigate('/');");
+  await h.get('resume-draft').emit('click');
+  assert.equal(h.run('window.location.pathname'), '/');
+  assert.match(h.get('storage-feedback').textContent, /invalid/);
+});
+
+test('pagehide flush, zoom reveal persistence and distinct failed draft clear warning', async () => {
+  const storageFailure = {};
+  const h = setup({ realPanel: true, storageFailure });
+  await h.bindLifecycle();
+  h.run(`appState.decks[0].cards.forEach((c) => { c.filename = c.id + '.jpg'; c.imagePath = '/decks/deck/' + c.filename; }); navigate('/new');`);
+  await h.ready();
+  await h.get('start-draw').emit('click');
+  h.run("appState.viewer = { kind: 'draw', readingId: '', index: 0 }; renderCurrentRoute(true)");
+  await h.get('card-viewer-flip').emit('click', { preventDefault() {}, stopPropagation() {} });
+  h.listeners.get('pagehide')();
+  assert.equal(JSON.parse(h.stored.get('card_reader_unfinished')).revealed[0], true);
+  storageFailure.remove = true;
+  h.run('closeSharedViewer(true)');
+  await h.get('save-reading').emit('click');
+  assert.match(h.get('storage-feedback').textContent, /Reading was saved, but/);
+  h.run('draftWriter.flush()');
+  assert.equal(JSON.parse(h.stored.get('card_reader_readings')).length, 1);
+  storageFailure.remove = false;
+  h.run("navigate('/')");
+  await h.get('discard-draft').emit('click');
+  assert.equal(h.stored.has('card_reader_unfinished'), false);
+});
+
+test('real bootstrap loads slot without automatic recovery; fresh Practice stays generated; explicit setup resume restores origin', async () => {
+  const original = draftSnapshot({ ...createReadingDraft(), question: 'Recovered practice consultation', deckId: 'deck', drawnCards: [], revealed: {}, interpretationText: '', interpretationDirty: false }, 'practice', 'setup');
+  const h = setup({ realPanel: true, storedDraft: JSON.stringify(original) });
+  await h.bindLifecycle();
+  assert.equal(h.get('question').value, '');
+  h.run("navigate('/')");
+  await h.get('resume-draft').emit('click');
+  assert.equal(h.run('window.location.pathname'), '/practice');
+  assert.equal(h.get('question').value, original.question);
+  h.run("navigate('/'); navigate('/practice');");
+  assert.notEqual(h.get('question').value, original.question);
+  assert.match(h.get('question').value, /Visitor/);
+  h.listeners.get('pagehide')();
+  assert.equal(JSON.parse(h.stored.get('card_reader_unfinished')).origin, 'practice');
+});
+
+test("deck arrows move focus with clamped boundaries and do not select or start", async () => {
+  const h = setup();
+  await h.input("My question");
+  const tiles = h.document.querySelectorAll(".deck-tile");
+  const before = h.run("JSON.stringify(appState.draft)");
+  tiles[0].focus();
+  for (const [index, key, expected] of [[0, "ArrowLeft", 0], [0, "ArrowRight", 1], [1, "ArrowDown", 1], [1, "ArrowUp", 0]]) {
+    let prevented = false;
+    await tiles[index].emit("keydown", { key, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(h.document.activeElement, tiles[expected]);
+    assert.equal(h.run("JSON.stringify(appState.draft)"), before);
+  }
+  await tiles[1].emit("click"); // Native button Enter/Space dispatch this click.
+  assert.equal(h.run("appState.draft.deckId"), "other-deck");
+  assert.equal(h.calls.draw, 0);
+  assert.deepEqual(h.calls.routes, []);
+});
+
+test("history uses bounded Unicode excerpts, captured image fallback survives renders, help comes first", () => {
+  const h = setup();
+  h.run(`appState.decks[0].cardback = "/back.jpg";
+    appState.readings = [{ id: "saved", deckId: "deck", question: "Question", createdAt: 1,
+      cards: appState.decks[0].cards, interpretation: "😀".repeat(121) }];
+    navigate("/history");`);
+  assert.equal(h.document.querySelector(".journal-excerpt").textContent, "😀".repeat(120));
+  assert.equal(h.run("appState.readings[0].interpretation"), "😀".repeat(121));
+  const onError = h.listeners.get("document:error:true");
+  let image = h.document.querySelector(".journal-thumb");
+  assert.equal(image.getAttribute("alt"), "The Sun");
+  assert.equal(image.getAttribute("loading"), "lazy");
+  onError({ target: image });
+  assert.equal(image.getAttribute("src"), "/back.jpg");
+  assert.equal(image.getAttribute("alt"), "");
+  onError({ target: image });
+  assert.equal(h.document.querySelector(".journal-thumb").tag, "span");
+  h.rerender();
+  assert.equal(h.listeners.get("document:error:true"), onError);
+  image = h.document.querySelector(".journal-thumb");
+  onError({ target: image });
+  assert.equal(image.getAttribute("src"), "/back.jpg");
+  h.run(`appState.readings[0].cards = [{ name: "Missing" }];
+    appState.readings[0].interpretation = ""; renderCurrentRoute(true);`);
+  assert.equal(h.document.querySelector(".journal-excerpt"), undefined);
+  image = h.document.querySelector(".journal-thumb");
+  assert.equal(image.getAttribute("src"), "/back.jpg");
+  assert.equal(image.getAttribute("alt"), "");
+  onError({ target: image });
+  assert.equal(h.document.querySelector(".journal-thumb").tag, "span");
+  h.run(`delete appState.decks[0].cardback;
+    appState.readings[0].cards = [{ name: "Missing", imagePath: "/missing.jpg" }];
+    renderCurrentRoute(true);`);
+  onError({ target: h.document.querySelector(".journal-thumb") });
+  assert.equal(h.document.querySelector(".journal-thumb").tag, "span");
+  h.run('navigate("/settings")');
+  assert.ok(h.app.innerHTML.indexOf("Install & Offline Help") < h.app.innerHTML.indexOf("settings-controls-card"));
+});
+
+test('saved editor beforeinput listener identifies which identical newline was deleted', async () => {
+  for (const [position, expected] of [[1, 'A\nB'], [2, 'A\r\nB']]) {
+    const reading = { id: 'breaks', createdAt: '2020-01-01T00:00:00.000Z', question: 'Breaks', deckId: 'deck', cards: [{ id: 'one', name: 'Sun', imagePath: '/sun.jpg' }], interpretation: 'A\r\n\nB' };
+    const h = setup({ realPanel: true, storedReadings: JSON.stringify([reading]) });
+    await h.bindLifecycle();
+    h.run('navigate("/reading/breaks")');
+    await h.get('edit-interpretation').emit('click');
+    const field = h.get('saved-interpretation');
+    field.selectionStart = field.selectionEnd = position;
+    await field.emit('beforeinput', { inputType: 'deleteContentForward' });
+    field.value = 'A\nB';
+    await field.emit('input');
+    await h.get('save-interpretation').emit('click');
+    assert.equal(h.run('appState.readings[0].interpretation'), expected);
+  }
+});
+
+test('saved editor native normalization alone never writes, including after input and rerender', async () => {
+  const reading = { id: 'mixed', createdAt: '2020-01-01T00:00:00.000Z', question: 'Mixed', deckId: 'deck', cards: [{ id: 'one', name: 'Sun', imagePath: '/sun.jpg' }], interpretation: '雪𝄞\rfirst\r\nsecond\nlast😀' };
+  const h = setup({ realPanel: true, storedReadings: JSON.stringify([reading]) });
+  await h.bindLifecycle();
+  h.run('navigate("/reading/mixed")');
+  const before = h.stored.get('card_reader_readings');
+  const writes = h.storageWrites.length;
+  await h.get('edit-interpretation').emit('click');
+  h.get('saved-interpretation').value = reading.interpretation.replace(/\r\n?/g, '\n');
+  await h.get('saved-interpretation').emit('input');
+  h.run('renderCurrentRoute(true)');
+  await h.get('save-interpretation').emit('click');
+  assert.equal(h.storageWrites.length, writes);
+  assert.equal(h.stored.get('card_reader_readings'), before);
+  assert.equal(h.run('appState.readings[0].interpretation'), reading.interpretation);
+  assert.equal(h.run('Object.hasOwn(appState.readings[0], "editTimestamps")'), false);
+});
+
+test('saved interpretation real app listeners retain failed input, cancel, guard navigation and preserve ordering', async () => {
+  const readings = core.normalizeStoredReadings([
+    { id: 'newer', createdAt: '2025-01-01T00:00:00.000Z', question: 'New', deckId: 'deck', cards: [{ id: 'one', name: 'Sun', imagePath: '/sun.jpg' }], interpretation: 'new' },
+    { id: 'older', createdAt: '2020-01-01T00:00:00.000Z', question: 'Old', deckId: 'deck', cards: [{ id: 'one', name: 'Sun', imagePath: '/sun.jpg' }], interpretation: 'old' },
+  ]);
+  const failure = {};
+  const h = setup({ realPanel: true, storedReadings: JSON.stringify(readings), storageFailure: failure });
+  await h.bindLifecycle();
+  const state = () => JSON.parse(h.run('JSON.stringify(appState.readings)'));
+  h.run('navigate("/reading/older")');
+  await h.get('edit-interpretation').emit('click');
+  const field = h.get('saved-interpretation');
+  assert.equal(h.document.activeElement, field);
+  // Native textarea input exposes LF, even when pasted text contains CR.
+  field.value = '\n雪<script>\n𝄞';
+  await field.emit('input');
+  failure.write = true;
+  await h.get('save-interpretation').emit('click');
+  assert.equal(h.get('saved-interpretation'), field);
+  assert.equal(field.value, '\n雪<script>\n𝄞');
+  assert.match(h.get('storage-feedback').textContent, /Changes could not be saved.*input is retained/);
+  assert.deepEqual(state(), readings);
+  assert.equal(h.stored.get('card_reader_readings'), JSON.stringify(readings));
+  h.run('window.confirm = () => false; navigate("/history")');
+  assert.equal(h.run('window.location.pathname'), '/reading/older');
+  assert.equal(h.get('saved-interpretation'), field);
+  failure.write = false;
+  await h.get('save-interpretation').emit('click');
+  const edited = state();
+  assert.deepEqual(edited.map(r => r.id), ['newer', 'older']);
+  assert.deepEqual(edited[0], readings[0]);
+  assert.deepEqual({ ...edited[1], interpretation: 'old', editTimestamps: undefined }, { ...readings[1], editTimestamps: undefined });
+  assert.equal(edited[1].interpretation, '\n雪<script>\n𝄞');
+  assert.equal(edited[1].editTimestamps.length, 1);
+  assert.equal(new Date(edited[1].editTimestamps[0]).toISOString(), edited[1].editTimestamps[0]);
+  assert.deepEqual(JSON.parse(h.stored.get('card_reader_readings')), edited);
+  await h.get('edit-interpretation').emit('click');
+  h.get('saved-interpretation').value = 'discard';
+  await h.get('saved-interpretation').emit('input');
+  const cancelField = h.get('saved-interpretation');
+  const writesBeforeCancel = h.storageWrites.length;
+  const storedBeforeCancel = h.stored.get('card_reader_readings');
+  h.run('window.confirm = () => false');
+  await h.get('cancel-interpretation').emit('click');
+  assert.equal(h.get('saved-interpretation'), cancelField);
+  assert.equal(cancelField.value, 'discard');
+  assert.deepEqual(state(), edited);
+  assert.equal(h.storageWrites.length, writesBeforeCancel);
+  assert.equal(h.stored.get('card_reader_readings'), storedBeforeCancel);
+  h.run('window.confirm = () => true');
+  await h.get('cancel-interpretation').emit('click');
+  assert.equal(h.get('saved-interpretation'), undefined);
+  assert.deepEqual(state(), edited);
+  assert.equal(h.storageWrites.length, writesBeforeCancel);
+  assert.equal(h.stored.get('card_reader_readings'), storedBeforeCancel);
+  await h.get('edit-interpretation').emit('click');
+  h.get('saved-interpretation').value = 'leave';
+  await h.get('saved-interpretation').emit('input');
+  h.run('window.confirm = () => true; navigate("/history"); navigate("/reading/older")');
+  assert.equal(h.get('saved-interpretation'), undefined);
+  assert.deepEqual(state(), edited);
+});
+
 // A small DOM adapter parses the actual setup markup and dispatches its real
 // listeners. No setup rendering or binding functions are replaced.
-function setup({ cache = async () => {}, reducedMotion = false, realPanel = false, storedReadings } = {}) {
+function setup({ cache = async () => {}, reducedMotion = false, realPanel = false, storedReadings, storedDefaults, storedDraft, storageFailure = {} } = {}) {
   const calls = { cache: 0, draw: 0, routes: [] };
+  Object.defineProperty(calls, "generate", { value: 0, writable: true });
   const storageWrites = [];
   const stored = new Map(storedReadings === undefined ? [] : [["card_reader_readings", storedReadings]]);
+  if (storedDefaults !== undefined) stored.set("card_reader_defaults", storedDefaults);
+  if (storedDraft !== undefined) stored.set("card_reader_unfinished", storedDraft);
+  const browserStorage = {
+    getItem(key) {
+      if (storageFailure.read) throw new Error("Storage read blocked");
+      return stored.get(key) ?? null;
+    },
+    removeItem(key) {
+      if (storageFailure.remove) throw new Error("Storage removal blocked");
+      stored.delete(key);
+    },
+    setItem(key, value) {
+      if (storageFailure.write) throw Object.assign(new Error("Quota exceeded"), { name: "QuotaExceededError" });
+      stored.set(key, value);
+      storageWrites.push({ key, value });
+    },
+  };
   const listeners = new Map();
   // Parse nested setup markup, including real paragraphs and input attributes.
   // Subtree replacement detaches only that subtree; focus and values belong to nodes.
@@ -39,7 +294,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
       this.listeners = new Map();
       this.value = attrs.value || "";
       this.disabled = "disabled" in attrs;
-      this.style = {};
+      this.style = { setProperty(name, value) { this[name] = value; } };
       const classes = new Set((attrs.class || "").split(/\s+/));
       this.classList = {
         contains: (name) => classes.has(name),
@@ -47,6 +302,14 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
         remove: (name) => classes.delete(name),
         toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
       };
+    }
+    set className(value) {
+      this.attrs.class = value;
+      for (const name of value.split(/\s+/)) this.classList.add(name);
+    }
+    replaceWith(node) {
+      const parent = [app, ...app.descendants()].find((el) => el.children.includes(this));
+      parent.children[parent.children.indexOf(this)] = node;
     }
     contains(node) { return node === this || this.descendants().includes(node); }
     getAttribute(name) { return this.attrs[name]; }
@@ -59,6 +322,12 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     async emit(name, event = {}) {
       for (const fn of this.listeners.get(name) || []) await fn({ target: this, preventDefault() {}, ...event });
     }
+    get ownerDocument() { return document; }
+    get isConnected() { return app.contains(this); }
+    get id() { return this.getAttribute('id'); }
+    get tabIndex() { return Number(this.attrs.tabindex ?? (['button', 'input', 'textarea', 'select', 'a'].includes(this.tag) ? 0 : -1)); }
+    getClientRects() { return this.isConnected ? [1] : []; }
+    closest() { return null; }
     focus() {
       if (app.contains(this) && !this.disabled
         && (["button", "input", "textarea", "select", "a"].includes(this.tag) || "tabindex" in this.attrs)) {
@@ -68,6 +337,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     blur() { if (document.activeElement === this) document.activeElement = null; }
     descendants() { return this.children.filter((child) => child instanceof Element).flatMap((child) => [child, ...child.descendants()]); }
     querySelectorAll(selector) {
+      if (selector.includes(',')) return [...new Set(selector.split(',').flatMap(part => this.querySelectorAll(part.trim())))];
       return this.descendants().filter((el) => selector.startsWith(".") ? el.classList.contains(selector.slice(1)) : selector.startsWith("[") ? el.getAttribute(selector.slice(1, -1)) !== undefined : el.tag === selector);
     }
     querySelector(selector) { return this.querySelectorAll(selector)[0]; }
@@ -95,18 +365,25 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
   const app = new Element("main");
   document = {
     activeElement: null,
+    addEventListener(type, listener, capture) { listeners.set(`document:${type}:${capture}`, listener); },
+    removeEventListener(type, listener, capture) { listeners.delete(`document:${type}:${capture}`); },
+    createElement: (tag) => new Element(tag),
     getElementById: (id) => id === "app" ? app : app.descendants().find((el) => el.getAttribute("id") === id),
     querySelectorAll: (selector) => app.querySelectorAll(selector),
     querySelector: (selector) => app.querySelector(selector),
     body: { classList: { toggle() {} } },
   };
   const context = createContext({
+    activateDialog, captureDialogReturnFocus, saveInterpretation, createInterpretationEditor,
+    draftSnapshot, validateDraft, createDraftWriter, setTimeout, clearTimeout,
+    createReadingStorage, createReadingImportController, DECK_CACHE_NAME,
+    generatePracticeQuery: () => ({ description: `Visitor ${++calls.generate}.`, question: "Will my journey succeed?" }),
     ...core, validateReadingSetup, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, moveChosenCard, document,
     renderChosenCards, renderChosenGallery, renderChosenSelection, renderCardGrid,
     crypto: { randomUUID: () => "saved-reading" },
-    localStorage: {
-      getItem: (key) => stored.get(key) ?? null,
-      setItem(key, value) { stored.set(key, value); storageWrites.push({ key, value }); },
+    get localStorage() {
+      if (storageFailure.getter) throw new Error("Storage getter blocked");
+      return browserStorage;
     },
     history: {
       pushState(_, __, path) { context.window.location.pathname = path; calls.routes.push(path); },
@@ -115,6 +392,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     navigator: { onLine: true },
     window: {
       location: { pathname: "/new" }, scrollY: 0, scrollTo() {},
+      confirm: () => true,
       matchMedia: () => ({ matches: reducedMotion }),
       addEventListener(type, listener) { listeners.set(type, listener); },
     },
@@ -156,7 +434,322 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     await run("bootstrap()");
     run("loadDecks = originalLoadDecks");
   };
-  return { run, rerender, get, mode, input, ready, calls, app, document, listeners, bindLifecycle, storageWrites };
+  return { run, rerender, get, mode, input, ready, calls, app, document, listeners, bindLifecycle, storageWrites, stored };
+}
+
+for (const failure of ["getter", "read", "write"]) {
+  test(`bootstrap survives storage ${failure} failure and reports it accessibly`, async () => {
+    const h = setup({ realPanel: true, storageFailure: { [failure]: true } });
+    await h.bindLifecycle();
+    assert.ok(h.get("question"));
+    assert.equal(h.get("storage-feedback").getAttribute("role"), "alert");
+    assert.match(h.get("storage-feedback").textContent, /could not be (read|saved)/);
+    assert.equal(h.run("appState.defaults.deckId"), "deck");
+    assert.equal(h.run("appState.defaults.cardCount"), 3);
+  });
+}
+
+for (const storedDefaults of ["null", "[]", "{", '"wrong"']) {
+  test(`bootstrap safely rejects defaults ${storedDefaults}`, async () => {
+    const h = setup({ realPanel: true, storedDefaults });
+    await h.bindLifecycle();
+    assert.equal(h.run("appState.defaults.cardCount"), 3);
+    assert.match(h.get("storage-feedback").textContent, /Saved defaults could not be read/);
+  });
+}
+
+for (const failure of ["getter", "write"]) {
+  test(`failed reading save (${failure}) preserves draw and edit nodes, then retries`, async () => {
+    const storageFailure = {};
+    const h = setup({ realPanel: true, storageFailure });
+    await h.ready();
+    await h.get("start-draw").emit("click");
+    const field = h.get("interpretation");
+    field.value = "Keep my interpretation";
+    await field.emit("input");
+    field.focus();
+    const before = h.run("JSON.stringify(appState.draft)");
+    storageFailure[failure] = true;
+    await h.get("save-reading").emit("click");
+    assert.equal(h.calls.routes.at(-1), "/draw");
+    assert.equal(h.run("appState.readings.length"), 0);
+    assert.equal(h.run("JSON.stringify(appState.draft)"), before);
+    assert.equal(h.get("interpretation"), field);
+    assert.equal(h.document.activeElement, field);
+    assert.equal(h.storageWrites.length, 0);
+    assert.match(h.get("storage-feedback").textContent, /Reading could not be saved.*retry Save Reading/);
+    storageFailure[failure] = false;
+    await h.get("save-reading").emit("click");
+    const saved = JSON.parse(h.storageWrites[0].value)[0];
+    assert.equal(h.calls.routes.at(-1), `/reading/${saved.id}`);
+    assert.equal(h.run("appState.readings.length"), 1);
+    assert.equal(h.storageWrites.length, 1);
+    assert.equal(h.get("storage-feedback").textContent, "");
+  });
+}
+
+test("failed delete keeps History and persisted reading, then retries", async () => {
+  const storageFailure = {};
+  const h = setup({ realPanel: true, storageFailure });
+  await h.ready();
+  await h.get("start-draw").emit("click");
+  await h.get("save-reading").emit("click");
+  h.run('navigate("/history")');
+  const button = h.document.querySelectorAll("[data-delete-reading-id]")[0];
+  storageFailure.write = true;
+  await button.emit("click", { stopPropagation() {} });
+  assert.equal(h.run("appState.readings.length"), 1);
+  assert.equal(h.storageWrites.length, 1);
+  assert.equal(h.document.querySelectorAll("[data-delete-reading-id]")[0], button);
+  assert.equal(h.calls.routes.at(-1), "/history");
+  assert.match(h.get("storage-feedback").textContent, /could not be deleted.*retry Delete/);
+  storageFailure.write = false;
+  await button.emit("click", { stopPropagation() {} });
+  assert.equal(h.run("appState.readings.length"), 0);
+  assert.equal(h.storageWrites.at(-1).value, "[]");
+  assert.equal(h.get("storage-feedback").textContent, "");
+});
+
+test("failed defaults write preserves committed defaults, draft and selected controls for retry", async () => {
+  const storageFailure = { write: true };
+  const h = setup({ realPanel: true, storageFailure });
+  h.run('navigate("/settings")');
+  const before = h.run("JSON.stringify({ defaults: appState.defaults, draft: appState.draft })");
+  const deck = h.get("default-deck");
+  const count = h.get("default-count");
+  deck.value = "other-deck";
+  count.value = "5";
+  await h.get("save-defaults").emit("click");
+  assert.equal(h.run("JSON.stringify({ defaults: appState.defaults, draft: appState.draft })"), before);
+  assert.equal(h.get("default-deck"), deck);
+  assert.equal(deck.value, "other-deck");
+  assert.equal(count.value, "5");
+  assert.equal(h.storageWrites.length, 0);
+  assert.match(h.get("storage-feedback").textContent, /Defaults could not be saved.*retry Save Defaults/);
+  storageFailure.write = false;
+  await h.get("save-defaults").emit("click");
+  assert.equal(h.run("appState.defaults.deckId"), "other-deck");
+  assert.equal(h.run("JSON.stringify(appState.draft)"), JSON.parse(before).draft && JSON.stringify(JSON.parse(before).draft));
+  h.run('navigate("/new")');
+  assert.equal(h.run("appState.draft.cardCount"), 5);
+  assert.equal(h.run("appState.draft.deckId"), "other-deck");
+  assert.equal(h.get("storage-feedback").textContent, "");
+  assert.equal(h.storageWrites.length, 1);
+});
+
+test("saved defaults isolate active reading, survive Resume, and apply only once", async () => {
+  const h = setup({ realPanel: true });
+  h.run('navigate("/new")');
+  await h.ready();
+  h.run("appState.decks[0].cards.forEach((c) => { c.filename = c.id + '.jpg'; c.imagePath = '/decks/deck/' + c.filename; });");
+  await h.get('start-draw').emit('click');
+  h.get('interpretation').value = 'Keep interpretation';
+  await h.get('interpretation').emit('input');
+  h.run('scheduleDraft(); draftWriter.flush();');
+  const before = h.run('JSON.stringify({ draft: appState.draft, identity: startedReadingIdentity })');
+  h.run('navigate("/settings")');
+  h.get('default-deck').value = 'deck';
+  h.get('default-count').value = '5';
+  await h.get('save-defaults').emit('click');
+  assert.equal(h.run('JSON.stringify({ draft: appState.draft, identity: startedReadingIdentity })'), before);
+  h.run('navigate("/")');
+  await h.get('resume-draft').emit('click');
+  assert.equal(h.get('interpretation').value, 'Keep interpretation');
+  assert.equal(h.run('pendingSetupDefaults.cardCount'), 5);
+  h.run('navigate("/new")');
+  assert.equal(h.run('appState.draft.cardCount'), 5);
+  assert.equal(h.run('pendingSetupDefaults'), null);
+  h.run('appState.draft.cardCount = 2; navigate("/"); navigate("/new")');
+  assert.equal(h.run('appState.draft.cardCount'), 2);
+});
+
+test("History filter events preserve focused control and caret; opener is a native link", async () => {
+  const h = setup({ realPanel: true });
+  await h.ready();
+  await h.get('start-draw').emit('click');
+  await h.get('save-reading').emit('click');
+  h.run('navigate("/history")');
+  const search = h.get('history-search');
+  const deck = h.get('history-deck');
+  search.focus();
+  for (const value of ['a', 'ab', 'abc', '']) {
+    search.value = value;
+    search.selectionStart = search.selectionEnd = value.length;
+    await search.emit('input');
+    assert.equal(h.get('history-search'), search);
+    assert.equal(h.get('history-deck'), deck);
+    assert.equal(h.document.activeElement, search);
+    assert.equal(search.selectionStart, value.length);
+    assert.equal(search.selectionEnd, value.length);
+  }
+  for (const state of ['offline', 'online']) {
+    h.run(`appState.network = ${JSON.stringify(state)}; renderCurrentRoute(true)`);
+    const badge = h.document.querySelector('.pill');
+    assert.equal(badge.textContent, state === 'online' ? 'Online' : 'Offline');
+    assert.equal(badge.classList.contains(state), true);
+    assert.equal(h.get('history-search'), search);
+    assert.equal(h.get('history-deck'), deck);
+    assert.equal(h.document.activeElement, search);
+    assert.equal(search.selectionStart, search.value.length);
+  }
+  const link = h.document.querySelectorAll('[data-reading-id]')[0];
+  assert.equal(link.tag, 'a');
+  assert.match(link.getAttribute('href'), /^\/reading\//);
+  assert.equal(link.querySelectorAll('[data-delete-reading-id]').length, 0);
+  for (const modifier of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) {
+    await link.emit('click', { [modifier]: true, preventDefault() { assert.fail('native link action prevented'); } });
+    assert.equal(h.run('window.location.pathname'), '/history');
+  }
+  await link.emit('click', { button: 0, detail: 0 }); // keyboard-generated click
+  assert.match(h.run('window.location.pathname'), /^\/reading\//);
+});
+
+test("cache advisory write failure neither aborts bootstrap nor hides complete caches", async () => {
+  const h = setup({ realPanel: true, storageFailure: { write: true } });
+  h.run('findCachedDeckIds = async () => new Set(["deck"])');
+  await h.bindLifecycle();
+  assert.equal(h.run('appState.deckCacheStatus.deck'), "cached");
+  h.run('window.caches = {}; appState.deckCacheStatus.deck = "not-cached"');
+  await h.run('realCacheDeckAssets("deck")');
+  assert.equal(h.run('appState.deckCacheStatus.deck'), "cached");
+  assert.match(h.get("storage-feedback").textContent, /Complete cached decks are still available/);
+});
+
+test("newly completed and cleared caches stay authoritative when advisory writes fail", async () => {
+  const h = setup({ realPanel: true, storageFailure: { write: true } });
+  h.run(`window.caches = {};
+    globalThis.cacheChecks = 0;
+    findCachedDeckIds = async () => ++cacheChecks === 1 ? new Set() : new Set(["deck"]);
+    cacheDeckForOffline = async () => {};
+    navigate("/settings");`);
+  await h.run('realCacheDeckAssets("deck")');
+  assert.equal(h.run('appState.deckCacheStatus.deck'), "cached");
+  assert.equal(h.run('appState.cachedDeckIds.has("deck")'), true);
+  assert.match(h.get("storage-feedback").textContent, /cache metadata could not be saved/);
+  h.run('globalThis.caches = { delete: async () => true }');
+  await h.run("clearDeckCache()");
+  assert.equal(h.run('appState.deckCacheStatus.deck'), "not-cached");
+  assert.equal(h.run("appState.cachedDeckIds.size"), 0);
+});
+
+test("empty published deck catalog does not invent playable fallback decks", async () => {
+  const h = setup({ realPanel: true });
+  h.run('appState.decks = []; appState.draft.deckId = ""; renderCurrentRoute(false)');
+  assert.equal(h.document.querySelectorAll(".deck-tile").length, 0);
+  assert.equal(h.get("start-draw").disabled, true);
+  assert.match(h.app.innerHTML, /No published decks are available/);
+  await h.input("A question without a published deck");
+  assert.equal(h.get("start-draw").disabled, true);
+  h.run('navigate("/browse")');
+  assert.match(h.app.innerHTML, /No published decks are available/);
+  assert.equal(h.document.querySelectorAll(".deck-tile").length, 0);
+});
+
+test("practice: Home entry prefills once, refresh/resume preserve edits, and fresh entry resets", async () => {
+  const h = setup({ realPanel: true });
+  h.run('navigate("/")');
+  await h.get("tile-practice").emit("click");
+  assert.equal(h.run('window.location.pathname'), "/practice");
+  assert.equal(h.get("question").value, "Visitor 1.\n\nWill my journey succeed?");
+  assert.equal(h.calls.generate, 1);
+  assert.equal(h.document.activeElement, h.get("question"));
+  assert.equal(h.get("home-step-deck").classList.contains("step-hidden"), false);
+  await h.input("Edited visitor.\n\nEdited question?");
+  const before = draft(h);
+  h.rerender();
+  h.run('window.location.pathname = "/practice"; renderCurrentRoute(false)');
+  assert.deepEqual(draft(h), before);
+  assert.equal(h.calls.generate, 1);
+  await h.input("   ");
+  assert.equal(h.get("start-draw").disabled, true);
+  h.run('navigate("/"); navigate("/practice")');
+  assert.equal(h.calls.generate, 2);
+  assert.equal(h.get("question").value, "Visitor 2.\n\nWill my journey succeed?");
+  assert.equal(draft(h).selectionMode, "random");
+  h.run('navigate("/new")');
+  assert.equal(h.get("question").value, "");
+  assert.equal(h.calls.generate, 2);
+});
+
+for (const origin of ["new", "practice"]) {
+  test(`${origin}: native newline, Edit setup, unchanged return and explicit fresh`, async () => {
+    const h = setup({ realPanel: true });
+    await h.bindLifecycle();
+    h.run(`navigate('/${origin}')`);
+    await h.input('Question\nSecond line');
+    for (const shiftKey of [false, true]) {
+      let prevented = false;
+      await h.get('question').emit('keydown', { key: 'Enter', shiftKey, preventDefault() { prevented = true; } });
+      assert.equal(prevented, false);
+      assert.equal(h.calls.draw, 0);
+    }
+    await h.document.querySelectorAll('.deck-tile')[0].emit('click');
+    await h.get('start-draw').emit('click');
+    h.get('interpretation').value = 'Keep interpretation';
+    await h.get('interpretation').emit('input');
+    const before = draft(h);
+    const generations = h.calls.generate;
+    h.run(`window.location.pathname = '/${origin}'`);
+    h.listeners.get('popstate')();
+    assert.deepEqual(draft(h), before);
+    await h.get('return-reading').emit('click');
+    await h.get('edit-setup').emit('click');
+    assert.deepEqual(draft(h), before);
+    await h.get('return-reading').emit('click');
+    assert.equal(h.run('window.location.pathname'), '/draw');
+    assert.deepEqual(draft(h), before);
+    assert.equal(h.calls.generate, generations);
+    await h.get('edit-setup').emit('click');
+    await h.input('Replacement question');
+    assert.match(h.run('renderNew()'), /Starting again replaces the current cards and interpretation/);
+    await h.get('return-reading').emit('click');
+    assert.equal(h.run('window.location.pathname'), `/${origin}`);
+    assert.deepEqual(draft(h).drawnCards, before.drawnCards);
+    assert.equal(draft(h).interpretationText, 'Keep interpretation');
+    const draws = h.calls.draw;
+    await h.get('start-draw').emit('click');
+    assert.equal(h.calls.draw, draws + 1);
+    assert.equal(h.run('window.location.pathname'), '/draw');
+    assert.notEqual(draft(h).interpretationText, 'Keep interpretation');
+    await h.get('fresh-reading').emit('click');
+    assert.equal(draft(h).drawnCards.length, 0);
+    assert.equal(draft(h).interpretationText, '');
+    assert.equal(h.calls.generate, generations + (origin === 'practice' ? 1 : 0));
+  });
+}
+
+for (const practiceMode of ["random", "choose"]) {
+  test(`practice ${practiceMode}: start, resume, save and share ordinary combined text`, async () => {
+    const h = setup({ realPanel: true });
+    h.run('navigate("/practice")');
+    const text = h.get("question").value;
+    await h.document.querySelectorAll(".deck-tile")[0].emit("click");
+    if (practiceMode === "choose") {
+      await h.mode("choose").emit("click");
+      h.run('appState.draft.chosenCardIds = ["three", "one", "two"]');
+      h.rerender();
+    }
+    await h.get("start-draw").emit("click");
+    assert.equal(h.run('window.location.pathname'), "/draw");
+    assert.equal(h.calls.generate, 1);
+    const active = draft(h);
+    const back = h.document.querySelectorAll("[data-back]")[0];
+    await back.emit("click");
+    assert.equal(h.run('window.location.pathname'), "/practice");
+    assert.deepEqual(draft(h), active);
+    assert.equal(h.calls.generate, 1);
+    h.run('navigate("/draw")');
+    h.get("interpretation").value = "My practice interpretation";
+    await h.get("interpretation").emit("input");
+    await h.get("save-reading").emit("click");
+    const reading = JSON.parse(h.run('JSON.stringify(appState.readings[0])'));
+    assert.equal(reading.question, text);
+    assert.equal(reading.interpretation, "My practice interpretation");
+    assert.equal(Object.hasOwn(reading, "practice"), false);
+    assert.equal(Object.hasOwn(reading, "description"), false);
+    assert.ok(core.buildReadingPayload(reading).textContent.includes(text));
+    if (practiceMode === "choose") assert.deepEqual(reading.cards.map(card => card.id), ["three", "one", "two"]);
+  });
 }
 
 for (const mode of ["random", "choose"]) {
@@ -291,6 +884,7 @@ for (const focus of ["question", "search", "gallery"]) {
         assertCurrentFocus(h, control);
       }
     } finally {
+      h.run('findCachedDeckIds = async () => new Set(["deck"])');
       finish();
       await completion;
     }
@@ -392,7 +986,7 @@ test("identity gestures and keys preserve the viewer without cancelling native s
 });
 
 test("viewer hint typography is scoped and does not shrink primary context", () => {
-  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("./design/styles.css", import.meta.url), "utf8");
   assert.match(css, /\.card-zoom-context\s*\{[^}]*font-size: 1rem;/);
   assert.match(css, /\.card-zoom-hints\s*\{[^}]*display: grid;[^}]*margin-top: 0\.4rem;[^}]*font-size: 0\.75rem;/);
   assert.match(css, /\.zoom-card-name\s*\{[^}]*font-size: clamp\(1rem, 2\.5vw, 1\.35rem\);/);
@@ -628,13 +1222,13 @@ test("Random to Choose while caching cannot draw after a preserving rerender", a
   assert.deepEqual(h.calls.routes, []);
 });
 
-for (const entry of ["button", "Enter"]) {
+for (const entry of ["button", "native primary activation"]) {
   test(`Random draw still succeeds via ${entry}`, async () => {
     const h = setup();
     await h.ready();
     if (entry === "button") await h.get("start-draw").emit("click");
     else {
-      await h.get("question").emit("keydown", { key: "Enter" });
+      await h.get("start-draw").emit("click"); // Native Enter/Space on the primary button emits click.
       await new Promise((resolve) => setImmediate(resolve));
     }
     assert.equal(h.calls.cache, 1);
@@ -1214,11 +1808,11 @@ async function assertRandomRevealFlow(reducedMotion) {
   const cards = h.document.querySelectorAll("[data-reveal]");
   assert.equal(cards.length, 3);
   assert.ok(cards.every(card => !card.classList.contains("revealed")));
-  const entranceDelays = cards.map(card => Number.parseFloat(card.style.animationDelay));
+  const entranceDelays = cards.map(card => Number(card.style["--entrance-index"]));
   cards.forEach((card, index) => {
     assert.equal(card.classList.contains("entering"), !reducedMotion);
     if (reducedMotion) {
-      assert.equal(card.style.animationDelay, undefined);
+      assert.equal(card.style["--entrance-index"], undefined);
     } else {
       assert.ok(Number.isFinite(entranceDelays[index]) && entranceDelays[index] >= 0);
       if (index > 0) assert.ok(entranceDelays[index] > entranceDelays[index - 1]);
@@ -1401,14 +1995,14 @@ test("Random draws exact distinct selected-deck cards at count boundaries", asyn
   }
 });
 
-test("Enter preserves exact question text through a pending cache rerender", async () => {
+test("Primary activation preserves exact question text through a pending cache rerender", async () => {
   let release;
   const h = setup({ cache: () => new Promise((resolve) => { release = resolve; }) });
   await h.ready();
   const question = "  <question> & \"quoted\" 'text'  ";
-  // Deliberately bypass input: Enter must copy the textarea's raw value itself.
+  // Deliberately bypass input: primary activation copies the raw value.
   h.get("question").value = question;
-  const pending = h.get("question").emit("keydown", { key: "Enter" });
+  const pending = h.get("start-draw").emit("click");
   assert.equal(h.calls.cache, 1);
   assert.equal(draft(h).question, question);
   assert.equal(h.get("question").value, question);
@@ -1439,7 +2033,7 @@ test("invalid chosen eligibility never executes or mutates runtime for synthetic
 
 test("reduced Random CSS crossfades only revealed draw faces and conceals fronts without a transition", () => {
   // Source contracts only: Node's DOM harness cannot prove rendered interpolation.
-  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("./design/styles.css", import.meta.url), "utf8");
   assert.match(css, /--reveal-fade-duration: 180ms;/);
   assert.match(css, /\.card-inner\s*\{[^}]*transition: transform var\(--flip-duration\) ease;/);
   assert.match(css, /\.card-slot\.revealed \.card-inner\s*\{\s*transform: rotateY\(180deg\);/);
@@ -1475,7 +2069,7 @@ test("reduced Random CSS crossfades only revealed draw faces and conceals fronts
 });
 
 test("chosen presentation CSS hides backs and overrides flip transforms without changing slot entrance", () => {
-  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("./design/styles.css", import.meta.url), "utf8");
   assert.match(css, /\.draw-cards--chosen \.card-face-back\s*\{\s*display: none;\s*\}/);
   // Three classes match the specificity of .card-slot.revealed .card-inner;
   // the later rule wins, including on the very first revealed render.
@@ -1495,7 +2089,7 @@ for (const mode of ["choose", "random"]) {
     const assertNoEntrance = () => {
       const slots = h.document.querySelectorAll(".card-slot");
       assert.equal(slots.length, 3);
-      assert.ok(slots.every(card => !card.classList.contains("entering") && card.style.animationDelay === undefined));
+      assert.ok(slots.every(card => !card.classList.contains("entering") && card.style["--entrance-index"] === undefined));
     };
     assertNoEntrance();
     assert.equal(h.run("drawEntranceDone"), true);
@@ -1537,7 +2131,7 @@ for (const count of [1, 7]) {
       }))`));
       assert.equal(h.get("start-draw").disabled, false);
       if (action === "click") await h.get("start-draw").emit("click");
-      else await h.get("question").emit("keydown", { key: "Enter" });
+      else await h.get("start-draw").emit("click"); // Native primary keyboard activation.
       assert.deepEqual(h.calls, { cache: 1, draw: 0, routes: ["/draw"] });
       assert.deepEqual(draft(h).drawnCards, expected);
       assert.deepEqual(draft(h).revealed, Object.fromEntries(ids.map((_, i) => [i, true])));
@@ -1553,7 +2147,7 @@ for (const count of [1, 7]) {
       assert.ok(cards.every(card => card.tag === "button" && card.classList.contains("revealed")));
       cards.forEach((card, index) => {
         assert.equal(card.classList.contains("entering"), true);
-        assert.equal(card.style.animationDelay, `${index * 80}ms`);
+        assert.equal(card.style["--entrance-index"], String(index));
       });
       assert.ok(h.get("save-reading"));
       const beforeActivation = draft(h);
@@ -2135,7 +2729,25 @@ test("conditional chosen step reuses the home transition with a reduced-motion o
   await h.mode("choose").emit("click");
   assert.equal(h.get("home-step-chosen").classList.contains("home-step"), true);
   assert.equal(h.get("home-step-chosen").classList.contains("step-revealed"), true);
-  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("./design/styles.css", import.meta.url), "utf8");
   assert.match(css, /\.home-step\.step-revealed\s*\{\s*animation: stepReveal/);
   assert.match(css, /@media\s*\(prefers-reduced-motion: reduce\)\s*\{\s*\.home-step\.step-revealed\s*\{\s*animation: none;/);
+});
+
+test("hostile saved IDs remain inert in History and archive; History opens encoded real route", async () => {
+  const h = setup();
+  const id = '雪/?#%" onmouseover="alert(1)';
+  h.run(`appState.readings = [{ id: ${JSON.stringify(id)}, deckId: "deck", question: "Question", createdAt: 1, cards: appState.decks[0].cards, interpretation: "" }]; navigate("/history");`);
+  const item = h.document.querySelector("[data-reading-id]");
+  assert.equal(item.getAttribute("data-reading-id"), id);
+  assert.equal(h.document.querySelector("[onmouseover]"), undefined);
+  assert.equal(h.document.querySelector("[data-delete-reading-id]").getAttribute("data-delete-reading-id"), id);
+  await item.emit("click");
+  assert.equal(h.calls.routes.at(-1), '/reading/' + encodeURIComponent(id));
+  assert.equal(h.run("parseRoute(window.location.pathname).readingId"), id);
+  let archiveMarkup;
+  h.document.body.insertAdjacentHTML = (_position, markup) => { archiveMarkup = markup; throw new Error('captured insertion'); };
+  assert.throws(() => h.run('openShareSheet({ kind: "archive" })'), /captured insertion/);
+  assert.ok(archiveMarkup.includes(`data-archive-reading-id="${h.run(`escapeHtml(${JSON.stringify(id)})`)}"`));
+  assert.ok(!archiveMarkup.includes(' onmouseover="alert(1)'));
 });

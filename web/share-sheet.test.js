@@ -1,9 +1,12 @@
 import test from 'node:test';
+import { activateDialog, captureDialogReturnFocus } from './dialog-lifecycle.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { buildArchivePayload, buildReadingPayload, escapeHtml, sanitizeFilename } from './app-core.js';
 import { buildSharePreviewMarkup, createShareContent } from './app-share.js';
+import { draftSnapshot, validateDraft, createDraftWriter } from './unfinished-draft.js';
+import { createReadingStorage } from './reading-storage.js';
 
 // Execute the actual entry-point sheet/controller; fake only DOM and platform I/O.
 const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8')
@@ -40,14 +43,30 @@ function sheet(archive = true, fixtures = [reading('one'), reading('two')]) {
         '[data-archive-select]': archive ? selects : [] })[selector] || [];
     },
   };
+  const dialogListeners = new Map();
+  const document = {
+    activeElement: null,
+    getElementById: (id) => id === 'share-backdrop' ? backdrop : null,
+    querySelectorAll: () => [],
+    addEventListener(key, listener) { dialogListeners.set(key, listener); },
+    removeEventListener(key) { dialogListeners.delete(key); },
+    body: { insertAdjacentHTML(_where, html) { inserted = html; } },
+  };
+  const modal = { ...node(), ownerDocument: document, isConnected: true,
+    querySelectorAll: () => [close], contains: () => true };
+  Object.assign(close, { isConnected: true, tabIndex: 0, hidden: false,
+    closest: () => null, getClientRects: () => [1], focus() { document.activeElement = close; } });
+  const originalQuery = backdrop.querySelector;
+  backdrop.querySelector = selector => selector === '.share-modal' ? modal
+    : selector === '[data-share="close"]' ? close : originalQuery(selector);
   let finishImage;
   const pendingImage = new Promise((resolve) => { finishImage = resolve; });
   let shareCalls = 0;
   const context = createContext({
     navigator: { share: async () => { shareCalls++; throw Object.assign(new Error('cancel'), { name: 'AbortError' }); } },
-    document: { getElementById: (id) => id === 'share-backdrop' ? backdrop : null,
-      body: { insertAdjacentHTML(_where, html) { inserted = html; } } },
-    window: {}, buildArchivePayload, buildReadingPayload, escapeHtml, sanitizeFilename,
+    document, activateDialog, captureDialogReturnFocus,
+    draftSnapshot, validateDraft, createDraftWriter, setTimeout, clearTimeout,
+    window: {}, createReadingStorage, buildArchivePayload, buildReadingPayload, escapeHtml, sanitizeFilename,
     // Node has no image decoder: stub only that boundary, not HTML generation.
     createShareContent: (payload, options) => createShareContent(payload, { ...options,
       decodeImage: async data => { assert.equal(data, raster); return true; } }),
@@ -62,8 +81,35 @@ function sheet(archive = true, fixtures = [reading('one'), reading('two')]) {
   runInContext(`downloadFile = recordDownload; blobToDataUrl = async () => raster;`, context);
   runInContext(archive ? `openShareSheet({ kind: 'archive' })` : `openShareSheet({ kind: 'reading', reading: fixtureReadings[0] })`, context);
   return { frame, email, close, save, downloads, modes, inputs, selects, finishImage, context,
+    document, dialogListeners,
     removed: () => removed, inserted: () => inserted, shareCalls: () => shareCalls };
 }
+
+test('actual share binding labels both variants, focuses close and Escape cleans listeners/cancels pending preview', async () => {
+  for (const archive of [false, true]) {
+    const ui = sheet(archive);
+    assert.match(ui.inserted(), /role="dialog" aria-modal="true" aria-labelledby="share-dialog-title"/);
+    assert.match(ui.inserted(), /id="share-dialog-title">Share (Reading|Archive)/);
+    assert.match(ui.inserted(), /Preview only — choose a format below\. Use Share as to send or save\./);
+    assert.match(ui.inserted(), /aria-label="Preview only: share format"/);
+    for (const mode of ['message', 'email', 'save-text', 'save-html']) {
+      assert.match(ui.inserted(), new RegExp(`data-preview-mode="${mode}"`));
+    }
+    assert.match(ui.inserted(), /<a class="button share-email-link" data-email-link>Send as email<\/a>/);
+    for (const [action, label] of [['message', 'Send as Message'], ['save-text', 'Save as Text'], ['save-html', 'Save as HTML']]) {
+      assert.match(ui.inserted(), new RegExp(`data-share="${action}">${label}</button>`));
+    }
+    assert.equal(ui.document.activeElement, ui.close);
+    let prevented = false;
+    ui.dialogListeners.get('keydown')({ key: 'Escape', preventDefault() { prevented = true; }, stopImmediatePropagation() {} });
+    assert.equal(prevented, true);
+    assert.equal(ui.removed(), true);
+    assert.equal(ui.dialogListeners.size, 0);
+    const before = ui.frame.innerHTML;
+    ui.finishImage(null); await tick();
+    assert.equal(ui.frame.innerHTML, before);
+  }
+});
 
 test('real sheet synchronously exposes mailto without Web Share files or automatic EML download', async () => {
   const ui = sheet(false);
@@ -118,7 +164,7 @@ test('HTML actual sheet download equals sandboxed preview; preview mode changes 
   const [filename, html, mime] = ui.downloads[0];
   assert.equal(filename, buildReadingPayload(reading('one')).textFilename.replace(/\.txt$/, '.html'));
   assert.equal(mime, 'text/html;charset=utf-8');
-  assert.equal(preview, `<iframe class="share-html-preview" title="HTML file preview" sandbox="" srcdoc="${escapeHtml(html)}"></iframe>`);
+  assert.equal(preview, `<p class="muted share-preview-note">HTML preview is visual only. Choose Text preview for readable, selectable content. The downloaded HTML remains interactive and scrollable.</p><iframe class="share-html-preview" title="HTML file preview" inert tabindex="-1" aria-hidden="true" sandbox="" srcdoc="${escapeHtml(html)}"></iframe>`);
   assert.ok(html.includes(raster));
   assert.equal(ui.removed(), true);
   const closedMarkup = ui.frame.innerHTML;
