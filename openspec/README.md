@@ -9,9 +9,9 @@ The user confirmed these choices during reconciliation:
 - Home remains a dashboard; New Reading and Browse Cards remain separate pages.
 - Interpretation is immediately available, including before random cards are revealed.
 - Offline message/email preparation remains available; actual delivery depends on the receiving app and connectivity.
-- USER-approved [`plain-text-email-sharing`](changes/archive/2026-11-21-plain-text-email-sharing/proposal.md) is promoted and archived: ordinary text-only mailto, full selectable text fallback and separate native image access supersede HTML/EML email clauses. Earlier archives are unchanged. Physical mail-handler/image-paste verification remains open in `card-reader-codex-e4v`; design centralization remains planned. Standalone HTML-email style leaf `card-reader-codex-t2o.5` is superseded, not implemented; browser sharing styles remain covered by the other design tasks.
+- USER-approved [`plain-text-email-sharing`](changes/archive/2026-11-21-plain-text-email-sharing/proposal.md) is promoted and archived: ordinary text-only mailto, full selectable text fallback and separate native image access supersede HTML/EML email clauses. Earlier archives are unchanged. Physical mail-handler/image-paste verification remains open in `card-reader-codex-e4v`; design centralization is implemented and verified, pending canonical promotion review. Standalone HTML-email style leaf `card-reader-codex-t2o.5` is superseded, not implemented; browser sharing styles remain covered by the other design tasks.
 - Installation attempts to cache every discovered deck; incomplete downloads are not complete offline decks.
-- USER-approved [`html-file-sharing`](changes/archive/2026-11-21-html-file-sharing/proposal.md) replaces visible JSON exports/previews with Text and standalone HTML choices and gives **Send as email** matching primary-button styling. Saved JSON records and question-first detail are unchanged. The subsequent [`polished-html-layout`](changes/archive/2026-11-21-polished-html-layout/proposal.md) promotes the question → single horizontal card row → full reading hierarchy and responsive warm-paper presentation. HTML-file presentation centralization is planned in `card-reader-codex-t2o.9`; neither change revives HTML Email/EML or closes physical-platform work.
+- USER-approved [`html-file-sharing`](changes/archive/2026-11-21-html-file-sharing/proposal.md) replaces visible JSON exports/previews with Text and standalone HTML choices and gives **Send as email** matching primary-button styling. Saved JSON records and question-first detail are unchanged. The subsequent [`polished-html-layout`](changes/archive/2026-11-21-polished-html-layout/proposal.md) promotes the question → single horizontal card row → full reading hierarchy and responsive warm-paper presentation. HTML-file presentation centralization is implemented in `card-reader-codex-t2o.9`; neither change revives HTML Email/EML or closes physical-platform work.
 - Deck tiles retain first-card-face previews, with cardbacks as fallback.
 - Count buttons retain responsive wrapping on narrow screens.
 - Draw cards retain fitted widths and controlled overlap rather than a horizontally scrolling Draw container.
@@ -20,9 +20,13 @@ The user confirmed these choices during reconciliation:
 
 | Change | Why it remains active | Beads source of truth |
 | --- | --- | --- |
-| `pwa-ui-pages-and-navigation` | Top-of-Settings help placement and actual iOS/Android/desktop native-share acceptance remain. | `card-reader-codex-zsp`, `card-reader-codex-e4v` |
-| `ui-overhaul-2026` | Only deck arrow keys, unavailable-thumbnail fallback and approximately 120-character excerpt verification remain. | `card-reader-codex-y5l.2`, `.3`, `.5` |
-| `centralized-design-system` | The native-web design consolidation is specified and planned, not implemented. | `card-reader-codex-t2o` |
+| `pwa-ui-pages-and-navigation` | Help-first placement implemented; actual physical-platform native-share acceptance remains. | `card-reader-codex-e4v` |
+| `ui-overhaul-2026` | Residual keyboard, thumbnail and excerpt work implemented and browser-verified; pending canonical promotion review. | `card-reader-codex-y5l` |
+| `centralized-design-system` | Implemented and verified across online/offline, responsive, motion, viewer and portable-export surfaces; pending canonical promotion review. | `card-reader-codex-t2o` |
+| `static-deck-catalog` | Static-only hosting, developer catalog and migration implemented and verified; pending promotion. | `card-reader-codex-4id` |
+| `unfinished-reading-drafts` | Explicit recovery and safe versioned autosave implemented; real storage/reload/save/discard verified. | `card-reader-codex-cym` |
+| `restore-legacy-json` | Strict previewed legacy import, non-overwriting merge and safe identity roundtrip implemented and verified. | `card-reader-codex-h7p` |
+| `practice-query` | User-approved implementation and automated/Chrome offline acceptance complete; retained active pending canonical promotion/archival review. See its acceptance record. | `card-reader-codex-v23` (proposal), `card-reader-codex-xu2` (implementation) |
 
 Historical proposal/design/checklist material is labelled where it conflicts with the reconciled baseline. Original full deltas remain in Git history. No historical checkbox was automatically marked complete. Do not interpret `openspec list` task counts as Beads progress: newer changes intentionally use Beads rather than a duplicate `tasks.md` tracker.
 
@@ -30,7 +34,7 @@ Historical proposal/design/checklist material is labelled where it conflicts wit
 
 `specified-card-readings` is officially archived under `changes/archive/`; canonical reading UI, progressive setup and cinematic reveal now include the accepted chosen-reading behavior. Origin: `card-reader-codex-n32`; completion: `4gq` and all leaves, including zoom identity `.8` and mode/primary CTA `.9`. Separately completed UI fresh-question focus `y5l.1` and reduced-motion crossfade `y5l.4` were consolidated for promotion, not attributed to the original chosen request. The archive retains completion provenance and verbatim original proposal/design/deltas, including the transferred UI blocks.
 
-Completion/open/planned tracker statuses here are supplied parent acceptance context, not independently queried by this documentation operation. Physical-platform native-share acceptance remains active PWA work; no unrun assistive-technology certification is claimed. Design centralization remains planned.
+Completion/open/planned tracker statuses here are supplied parent acceptance context, not independently queried by this documentation operation. Physical-platform native-share acceptance remains active PWA work; no unrun assistive-technology certification is claimed. Design centralization is implemented; see `docs/backlog-acceptance.md` for cumulative evidence and limits.
 
 ## Maintaining the lifecycle
 

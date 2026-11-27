@@ -9,7 +9,7 @@ bd ready              # Find available work
 bd show <id>          # View issue details
 bd update <id> --claim  # Claim work atomically
 bd close <id>         # Complete work
-bd sync               # Sync with git
+bd prime              # Refresh Beads context
 ```
 
 ## Non-Interactive Shell Commands
@@ -101,13 +101,14 @@ bd close bd-42 --reason "Completed" --json
    - `bd create "Found bug" --description="Details about what was found" -p 1 --deps discovered-from:<parent-id>`
 5. **Complete**: `bd close <id> --reason "Done"`
 
-### Auto-Sync
+### Local Storage
 
-bd automatically syncs with git:
+This repository has no Git or Dolt remote configured. Work stays local:
 
-- Exports to `.beads/issues.jsonl` after changes (5s debounce)
-- Imports from JSONL when newer (e.g., after `git pull`)
-- No manual export/import needed!
+- Beads stores issues in the local Dolt database.
+- `.beads/issues.jsonl` is a passive export, not a sync protocol or source of truth.
+- Do not run `git pull`, `git push`, `bd sync`, or Dolt remote sync commands.
+- Missing-remote warnings are expected; do not configure a remote unless the user requests it.
 
 ### Important Rules
 
@@ -123,28 +124,18 @@ For more details, see README.md and docs/QUICKSTART.md.
 
 ## Landing the Plane (Session Completion)
 
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
-
-**MANDATORY WORKFLOW:**
+**When ending a work session**, complete the local-only workflow below. No remote operation is required for completion.
 
 1. **File issues for remaining work** - Create issues for anything that needs follow-up
 2. **Run quality gates** (if code changed) - Tests, linters, builds
 3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   bd sync
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
+4. **Inspect local changes** - Run `git status` and review the diff
+5. **Hand off** - Report changed files, validation results, issue status, and any remaining work
 
 **CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
+- Do not push, pull, or run remote sync; this repository has no remote.
+- Do not commit unless explicitly authorized by the user.
+- Do not clear stashes or discard unrelated local changes.
+- Completion means validated local changes and a clear handoff, not a successful push.
 
 <!-- END BEADS INTEGRATION -->
