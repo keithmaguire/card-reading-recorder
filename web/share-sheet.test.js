@@ -1,3 +1,4 @@
+import { installDeployment } from '../scripts/vm-deployment.mjs';
 import test from 'node:test';
 import { activateDialog, captureDialogReturnFocus } from './dialog-lifecycle.js';
 import assert from 'node:assert/strict';
@@ -75,6 +76,7 @@ function sheet(archive = true, fixtures = [reading('one'), reading('two')]) {
     fixtureReadings: fixtures,
     createReadingDraft: () => ({}), pendingImage,
   });
+  installDeployment(context);
   runInContext(source, context);
   runInContext(`appState.readings = fixtureReadings; buildCardImageFile = () => pendingImage;`, context);
   context.recordDownload = (...args) => downloads.push(args);

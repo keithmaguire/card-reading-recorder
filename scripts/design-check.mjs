@@ -28,6 +28,7 @@ export function inlineViolations(source, path = '') {
 }
 export function dependencies(source, url) {
   const refs = [];
+  if (url.endsWith('.html')) source = source.replace(/<base\b[^>]*>/gi, '');
   if (url.endsWith('.webmanifest')) return JSON.parse(source).icons.map(icon => icon.src);
   const patterns = url.endsWith('.js') ? [/\b(?:import|export)\s+(?:[^;]*?\s+from\s*)?["']([^"']+)["']/g, /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g]
     : url.endsWith('.css') ? [/@import\s+["']([^"']+)["']/g, /url\(\s*["']?([^\s"')]+)["']?\s*\)/g]

@@ -3,13 +3,13 @@
     "path": "app.js",
     "producer": "animateCardsEntrance",
     "source": "function animateCardsEntrance() {\n  if (window.matchMedia(\"(prefers-reduced-motion: reduce)\").matches) return;\n  document.querySelectorAll(\".card-slot\").forEach((el, i) => {\n    el.classList.add(\"entering\");\n    el.style.setProperty(\"--entrance-index\", String(i));\n  });\n}",
-    "fileSha256": "ac82598da50838ecb127e13a568214beec741ea48fd227ee9ba28362f12fc065"
+    "fileSha256": "ca1bda204b9bebc3459726804e372b8da21ef38f23e38bf92ba85e00eaf54546"
   },
   {
     "path": "app.js",
     "producer": "applyResponsiveStripLayout",
     "source": "function applyResponsiveStripLayout(container, itemSelector, options) {\n  if (!container) return;\n  const items = Array.from(container.querySelectorAll(itemSelector));\n  if (items.length === 0) return;\n\n  const layout = computeFittedStripLayout({\n    containerWidth: container.clientWidth,\n    itemCount: items.length,\n    maxItemWidth: options.maxItemWidth,\n    minItemWidth: options.minItemWidth,\n    maxOverlapRatio: options.maxOverlapRatio,\n    maxGap: options.maxGap,\n  });\n\n  container.style.setProperty(options.widthVar, `${layout.itemWidth}px`);\n  container.style.setProperty(options.overlapVar, `${layout.overlap}px`);\n  container.style.setProperty(options.gapVar, `${layout.gap}px`);\n}",
-    "fileSha256": "ac82598da50838ecb127e13a568214beec741ea48fd227ee9ba28362f12fc065"
+    "fileSha256": "ca1bda204b9bebc3459726804e372b8da21ef38f23e38bf92ba85e00eaf54546"
   },
   {
     "path": "app-ui.js",

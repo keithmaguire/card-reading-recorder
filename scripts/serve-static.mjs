@@ -12,7 +12,7 @@ const types = {
 };
 
 // Optional local static host: no application API or runtime deck discovery.
-export function createStaticServer(webRoot = path.resolve('web')) {
+export function createStaticServer(webRoot = path.resolve('web'), { base = '/', strict = false } = {}) {
   const root = path.resolve(webRoot);
   return createServer(async (request, response) => {
     if (!['GET', 'HEAD'].includes(request.method)) {
@@ -20,13 +20,15 @@ export function createStaticServer(webRoot = path.resolve('web')) {
       return;
     }
     try {
-      const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+      const requested = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+      if (!requested.startsWith(base)) throw new Error('Not found');
+      const pathname = '/' + requested.slice(base.length);
       if (pathname === '/api' || pathname.startsWith('/api/') || pathname.includes('\0') || pathname.includes('\\')) throw new Error('Not found');
       let filename = path.resolve(root, `.${pathname}`);
       if (!filename.startsWith(`${root}${path.sep}`) && filename !== root) throw new Error('Not found');
       // Route fallback only for extensionless URLs, never missing data/scripts/images.
       const assetPath = pathname.startsWith('/decks/') || pathname.startsWith('/icons/');
-      if (pathname === '/' || (!assetPath && !path.extname(pathname))) filename = path.join(root, 'index.html');
+      if (pathname === '/' || (!strict && !assetPath && !path.extname(pathname))) filename = path.join(root, 'index.html');
       const resolvedRoot = await realpath(root);
       const resolved = await realpath(filename);
       if (!resolved.startsWith(`${resolvedRoot}${path.sep}`) || !(await stat(resolved)).isFile()) throw new Error('Not found');
@@ -48,7 +50,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const separator = address.lastIndexOf(':');
   const host = address.slice(0, separator) || '127.0.0.1';
   const port = Number(address.slice(separator + 1));
-  const server = createStaticServer();
+  const server = createStaticServer(process.env.WEB_ROOT || path.resolve('web'), { base: process.env.WEB_BASE || '/', strict: process.env.STATIC_404 === '1' });
   server.on('error', error => { console.error(error.message); process.exitCode = 1; });
   server.listen(port, host, () => console.log(`Static app listening on http://${host}:${server.address().port}`));
 }

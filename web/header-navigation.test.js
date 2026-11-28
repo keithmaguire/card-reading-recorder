@@ -1,3 +1,4 @@
+import { installDeployment } from '../scripts/vm-deployment.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,6 +20,7 @@ test('header resize consumes central CSS visibility, not a duplicate numeric bre
     window: { innerWidth: 9999, addEventListener: (type, fn) => listeners.set(type, fn) },
     getComputedStyle: () => ({ display }),
   });
+  installDeployment(context);
   runInContext(source, context);
   runInContext('bindHeaderNavigation()', context);
   listeners.get('resize')();

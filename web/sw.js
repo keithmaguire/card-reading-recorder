@@ -1,7 +1,12 @@
-const APP_CACHE = "card-reader-app-shell-v31";
-const DECK_CATALOG_URL = "/decks/catalog.json";
+// Classic worker configuration is generated alongside the immutable worker source.
+if (typeof importScripts === 'function') importScripts('./worker-config.js');
+const BASE = self.DEPLOYMENT_BASE || '/';
+const deploymentId = BASE === '/' ? '' : `repo-${Array.from(BASE, c => c.charCodeAt(0).toString(16).padStart(4, '0')).join('')}-`;
+const resourceUrl = path => BASE + path.replace(/^\//, '');
+const APP_CACHE = `${deploymentId}card-reader-app-shell-v31`;
+const DECK_CATALOG_URL = resourceUrl("decks/catalog.json");
 const LEGACY_DISCOVERY_URL = "/api/decks";
-const DECK_CACHE = "card-reader-deck-assets-v3";
+const DECK_CACHE = `${deploymentId}card-reader-deck-assets-v3`;
 const LEGACY_CACHES = new Set([
   "app-shell-v1", "app-shell-v2", "app-shell-v3",
   "deck-assets-v1", "deck-assets-v2",
@@ -14,6 +19,9 @@ const SHELL_FILES = [
   "/design/layout.js",
   "/design/portable.js",
   "/app.js",
+  "/deployment.js",
+  "/deployment-config.js",
+  "/worker-config.js",
   "/reading-draft.js",
   "/reading-storage.js",
   "/dialog-lifecycle.js",
@@ -49,9 +57,9 @@ self.addEventListener("activate", (event) => {
         keys
           .filter((key) =>
             key !== APP_CACHE && key !== DECK_CACHE && (
-              key.startsWith("card-reader-app-shell-v") ||
-              key.startsWith("card-reader-deck-assets-v") ||
-              LEGACY_CACHES.has(key)
+              key.startsWith(`${deploymentId}card-reader-app-shell-v`) ||
+              key.startsWith(`${deploymentId}card-reader-deck-assets-v`) ||
+              (BASE === "/" && LEGACY_CACHES.has(key))
             ),
           )
           .map((key) => caches.delete(key)),
@@ -62,11 +70,12 @@ self.addEventListener("activate", (event) => {
 
 async function precacheApp() {
   const shellCache = await caches.open(APP_CACHE);
-  await shellCache.addAll(SHELL_FILES);
+  await shellCache.addAll(self.DEPLOYMENT_SHELL || SHELL_FILES);
   await precacheDeckAssets();
 }
 
 async function seedDeckCache(deckCache) {
+  if (BASE !== "/") return;
   const sources = (await caches.keys())
     .filter((name) => name !== DECK_CACHE && (
       name.startsWith("card-reader-deck-assets-v") ||
@@ -90,7 +99,7 @@ async function seedDeckCache(deckCache) {
       if (request.method !== "GET" || url.origin !== self.location.origin) continue;
       const discovery = [DECK_CATALOG_URL, LEGACY_DISCOVERY_URL].includes(url.pathname);
       if (discovery && (url.search || url.hash)) continue;
-      if (!discovery && !url.pathname.startsWith("/decks/")) continue;
+      if (!discovery && !url.pathname.startsWith(resourceUrl("decks/"))) continue;
       const key = discovery ? LEGACY_DISCOVERY_URL : request;
       const current = await deckCache.match(key);
       if (discovery ? await validDiscoveryResponse(current) : current) continue;
@@ -147,7 +156,7 @@ async function validDiscoveryResponse(response) {
 async function cachedDeckDiscovery(cache) {
   const current = await cache?.match(DECK_CATALOG_URL);
   if (await validDiscoveryResponse(current)) return current;
-  const legacy = await cache?.match(LEGACY_DISCOVERY_URL);
+  const legacy = BASE === "/" ? await cache?.match(LEGACY_DISCOVERY_URL) : null;
   if (!await validDiscoveryResponse(legacy)) return null;
   // Read-through only: copying a snapshot could clobber a concurrent refresh.
   return legacy;
@@ -328,7 +337,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/decks/")) {
+  if (url.pathname.startsWith(resourceUrl("decks/"))) {
     if (url.pathname.endsWith(".json")) {
       event.respondWith(
         fetchDeckManifest(req).then((response) => response || new Response(
@@ -347,12 +356,12 @@ self.addEventListener("fetch", (event) => {
 
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).catch(() => caches.match("/")),
+      fetch(req).catch(() => caches.open(APP_CACHE).then(cache => cache.match(BASE))),
     );
     return;
   }
 
   event.respondWith(
-    caches.match(req).then((cached) => cached || fetch(req)),
+    caches.open(APP_CACHE).then(cache => cache.match(req)).then((cached) => cached || fetch(req)),
   );
 });

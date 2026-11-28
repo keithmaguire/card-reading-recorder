@@ -1,5 +1,6 @@
-export const DECK_CACHE_NAME = "card-reader-deck-assets-v3";
-export const DECK_DISCOVERY_URL = "/decks/catalog.json";
+import { deploymentId, resourceUrl, BASE } from "./deployment.js";
+export const DECK_CACHE_NAME = `${deploymentId}card-reader-deck-assets-v3`;
+export const DECK_DISCOVERY_URL = resourceUrl("decks/catalog.json");
 const LEGACY_DISCOVERY_URL = "/api/decks";
 
 function validDeckDefinitions(definitions) {
@@ -9,7 +10,7 @@ function validDeckDefinitions(definitions) {
 }
 
 async function cachedDefinitions(cache) {
-  for (const key of [DECK_DISCOVERY_URL, LEGACY_DISCOVERY_URL]) {
+  for (const key of (BASE === "/" ? [DECK_DISCOVERY_URL, LEGACY_DISCOVERY_URL] : [DECK_DISCOVERY_URL])) {
     try {
       const response = await cache.match(key);
       if (!response?.ok) continue;

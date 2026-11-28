@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { withBrowserFixture } from './browser-fixture.mjs';
+import { waitFor, withBrowserFixture } from './browser-fixture.mjs';
 
 await withBrowserFixture(async (browser, { decks }) => {
   let checks = 0;
@@ -196,7 +196,12 @@ await withBrowserFixture(async (browser, { decks }) => {
   await click(`[data-reading-id="${saved.id}"]`);
   await detail();
   // Reload from persistent storage, not just the in-memory saved reading.
+  let loaded = false;
+  const observeReload = ({ data }) => { if (JSON.parse(data).method === 'Page.loadEventFired') loaded = true; };
+  browser.socket.addEventListener('message', observeReload);
   await browser.send('Page.reload');
+  try { await waitFor(() => loaded, 'actual saved-detail document reload'); }
+  finally { browser.socket.removeEventListener('message', observeReload); }
   await browser.wait('Boolean(document.querySelector("[data-reading-card]"))', 'reloaded saved detail');
   await detail();
 

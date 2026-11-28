@@ -1,3 +1,4 @@
+import { imageUrl } from "./deployment.js";
 export const APP_ROUTES = {
   HOME: "/",
   NEW: "/new",
@@ -305,8 +306,9 @@ export function slugify(value) {
 
 export function absoluteUrl(path, origin = defaultOrigin()) {
   if (!path) return "";
-  if (/^https?:\/\//i.test(path)) return path;
-  return new URL(path, origin).toString();
+  const resolved = imageUrl(path, origin);
+  if (/^https?:\/\//i.test(resolved)) return resolved;
+  return new URL(resolved, origin).toString();
 }
 
 function defaultOrigin() {

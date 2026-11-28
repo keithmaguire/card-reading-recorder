@@ -1,3 +1,4 @@
+import { installDeployment } from '../scripts/vm-deployment.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -22,6 +23,7 @@ test("published static catalog is authoritative, revalidated and needs no API", 
     navigator: { onLine: true }, createReadingStorage, createReadingDraft, normalizeDeckDefinitions, DECK_DISCOVERY_URL,
     fetch: async (url, options) => { calls.push({ url, options }); return response; },
   });
+  installDeployment(context);
   runInContext(source, context);
   const load = () => runInContext("fetchDeckDefinitions()", context);
   assert.equal((await load())[0].id, "custom");
@@ -82,6 +84,7 @@ async function newReadingPage({ cacheDeckForOffline = async () => {}, duringLoad
     window,
     requestAnimationFrame(callback) { callback(); },
   });
+  installDeployment(context);
   runInContext(source, context);
   const run = (js) => runInContext(js, context);
   run('const originalRenderHome = renderHome; const originalBindHome = bindHome;');

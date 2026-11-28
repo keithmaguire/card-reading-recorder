@@ -116,8 +116,10 @@ Beads synchronization is separate from code synchronization:
 - Beads stores issues and history in the local Dolt database. `.beads/issues.jsonl` is a passive export, not the database, a complete backup or a cross-machine sync protocol.
 - At this update, Git `origin` is configured but `bd dolt remote list --json` is empty. A successful `git push` does not mean the Beads database was synchronized.
 - Inspect `bd dolt remote list --json` before issue sync. Do not use the obsolete `bd sync` workflow or commit the local Dolt database into Git.
-- If the user authorizes configuring Beads replication to this GitHub repository, the current CLI recommends `bd dolt remote add origin git+https://github.com/keithmaguire/card-reading-recorder.git`. This is a setup instruction, not evidence that setup has happened. Then use authorized `bd dolt pull` / `bd dolt push` for issue replication, following the installed CLI's guidance.
+- This GitHub repository is public. Beads operational records contain private issue context and MUST NOT be replicated to this public remote. Do not follow a CLI auto-repair suggestion to add the public GitHub URL as a Dolt remote. Configure replication only to a separate private destination, with explicit user approval and verification of its visibility/access controls. Then use authorized `bd dolt pull` / `bd dolt push` according to the installed CLI's guidance.
 - Report unconfigured or failed Dolt sync separately from Git push status. Do not silently configure remotes, discard issue history, or claim remote backup from the JSONL export alone.
+- Beads JSONL records and interaction logs are private, ignored local files; automatic issue export is disabled. Do not force-add them or enable auto-export/public replication to make Git appear synchronized. The local Dolt database remains authoritative and ignored; preserve it and use an explicitly approved private backup destination.
+- Use a GitHub noreply author email for future repository commits (the repository-local identity is configured). Do not change global Git identity or rewrite existing public history without explicit authorization. Never put credentials, private readings, exports, backups or agent transcripts under `web/` or its deck folders, even if Git-ignored: those directories may become deployment inputs.
 
 ### Important Rules
 

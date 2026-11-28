@@ -11,9 +11,32 @@
 # Generated build/archive artifacts
 /server
 /card-reader.zip
+/dist/
 
 # Local HTTPS dev certificates
 /.local-https/
+
+# Private environment values (examples must be sanitized before publication)
+.env
+.env.*
+!.env.example
+
+# Private keys and certificate containers
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Private reading exports, backups, logs, and optional Go binary
+/personal-readings/
+/backups/
+/logs/
+*.log
+/card-reader
+
+# Private Beads records/transcripts; retain shared configuration and hooks
+/.beads/*.jsonl
+/.claude/
 
 # Python runtime artifacts
 __pycache__/

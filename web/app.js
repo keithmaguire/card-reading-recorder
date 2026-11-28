@@ -1,4 +1,5 @@
-import { activateDialog, captureDialogReturnFocus } from "/dialog-lifecycle.js";
+import { BASE, resourceUrl, routePath, routeUrl, imageUrl } from './deployment.js';
+import { activateDialog, captureDialogReturnFocus } from "./dialog-lifecycle.js";
 import { stripPolicy } from "./design/layout.js";
 import {
   absoluteUrl,
@@ -14,11 +15,11 @@ import {
   normalizeStoredReadings,
   parseRoute,
   sanitizeFilename,
-} from "/app-core.js";
-import { validateReadingSetup } from "/reading-validation.js";
-import { generate as generatePracticeQuery } from "/practice-generator.js";
-import { buildSharePreviewMarkup, createShareContent } from "/app-share.js";
-import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "/chosen-cards-ui.js";
+} from "./app-core.js";
+import { validateReadingSetup } from "./reading-validation.js";
+import { generate as generatePracticeQuery } from "./practice-generator.js";
+import { buildSharePreviewMarkup, createShareContent } from "./app-share.js";
+import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "./chosen-cards-ui.js";
 import {
   createReadingDraft,
   addChosenCard,
@@ -27,18 +28,21 @@ import {
   changeSelectionMode,
   changeDraftDeck,
   changeDraftCount,
-} from "/reading-draft.js";
-import { cacheDeckForOffline, DECK_CACHE_NAME, DECK_DISCOVERY_URL, findCachedDeckIds } from "/deck-cache.js";
+} from "./reading-draft.js";
+import { cacheDeckForOffline, DECK_CACHE_NAME, DECK_DISCOVERY_URL, findCachedDeckIds } from "./deck-cache.js";
 import {
   computeFittedStripLayout,
-  renderCardGrid,
+  renderCardGrid as renderCardGridRaw,
   renderDeckTile,
-} from "/app-ui.js";
+} from "./app-ui.js";
 
-import { draftSnapshot, validateDraft, createDraftWriter } from "/unfinished-draft.js";
-import { createReadingStorage } from "/reading-storage.js";
-import { createReadingImportController } from "/reading-import.js";
+import { draftSnapshot, validateDraft, createDraftWriter } from "./unfinished-draft.js";
+import { createReadingStorage } from "./reading-storage.js";
+import { createReadingImportController } from "./reading-import.js";
 const QUESTION_PLACEHOLDER = "The question for this reading";
+function renderCardGrid(cards, options) {
+  return renderCardGridRaw(cards.map(card => ({ ...card, imagePath: imageUrl(card.imagePath) })), options);
+}
 
 let drawEntranceDone = false;
 // Shared across setup bindings and cache/network progress renders.
@@ -67,7 +71,7 @@ function scheduleDraft() {
   if (!draftActive) return;
   const snapshot = draftSnapshot(appState.draft, practiceSession ? "practice" : "ordinary",
     startedReadingIdentity !== null && readingRuntimeIdentity(appState.draft) === startedReadingIdentity
-      && !["new", "practice"].includes(parseRoute(window.location.pathname).name) ? "draw" : "setup");
+      && !["new", "practice"].includes(parseRoute(routePath()).name) ? "draw" : "setup");
   const signature = JSON.stringify(snapshot);
   if (signature === lastDraftObservation) return;
   lastDraftObservation = signature;
@@ -167,10 +171,10 @@ async function bootstrap() {
   window.addEventListener('beforeunload', event => {
     if (savedEditor && savedEditor.text !== savedEditor.original) { event.preventDefault(); event.returnValue = ''; }
   });
-  window.addEventListener("popstate", () => {
-    if (!discardSavedEditor()) { history.pushState({}, '', `/reading/${encodeURIComponent(savedEditor.id)}`); return; }
+  window.addEventListener(BASE === "/" ? "popstate" : "hashchange", () => {
+    if (!discardSavedEditor()) { history.pushState({}, '', routeUrl(`/reading/${encodeURIComponent(savedEditor.id)}`)); return; }
     if (draftActive) { scheduleDraft(); draftWriter.flush(); }
-    const target = parseRoute(window.location.pathname).name;
+    const target = parseRoute(routePath()).name;
     if (startedReadingIdentity !== null && target === (practiceSession ? "practice" : "new")) resumingDraft = true;
     renderCurrentRoute(false);
   });
@@ -266,7 +270,7 @@ function navigate(path, freshPractice = true) {
     if (!freshPractice) resumingDraft = true;
     else if (path === APP_ROUTES.PRACTICE) practiceSession = false;
   }
-  history.pushState({}, "", path);
+  history.pushState({}, "", routeUrl(path));
   renderCurrentRoute();
   scheduleDraft();
 }
@@ -284,7 +288,7 @@ function guardRoute(route) {
 
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  navigator.serviceWorker.register(resourceUrl('sw.js'), { scope: BASE }).catch(() => {});
 }
 
 let readingImporter = null;
@@ -297,12 +301,12 @@ function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
   disposeViewerDialog?.({ restore: false });
   disposeViewerDialog = null;
   readingImporter?.cancel();
-  const route = parseRoute(window.location.pathname);
+  const route = parseRoute(routePath());
   const isSetup = route.name === "new" || route.name === "practice";
   if (!isSetup || !preserveScroll) pendingStart = null;
   const redirect = guardRoute(route);
   if (redirect) {
-    history.replaceState({}, "", redirect);
+    history.replaceState({}, "", routeUrl(redirect));
     return renderCurrentRoute(preserveScroll, focusFreshQuestion);
   }
 
@@ -420,7 +424,7 @@ function bindHeaderNavigation() {
       const target = el.getAttribute("data-header-nav");
       if (!target) return;
       closeHeaderMenu();
-      if (window.location.pathname !== target) {
+      if (routePath() !== target) {
         navigate(target);
       }
     });
@@ -453,7 +457,7 @@ function closeHeaderMenu() {
 }
 
 function syncHeaderNavigation() {
-  const currentPath = window.location.pathname;
+  const currentPath = routePath();
   document.querySelectorAll("[data-header-nav]").forEach((el) => {
     const target = el.getAttribute("data-header-nav");
     const active = target === currentPath;
@@ -730,7 +734,7 @@ function bindNew() {
   const startDraw = async () => {
     appState.draft.question = questionInput.value || "";
     updateValidation();
-    if (pendingStart || !["new", "practice"].includes(parseRoute(window.location.pathname).name)
+    if (pendingStart || !["new", "practice"].includes(parseRoute(routePath()).name)
       || !validateReadingSetup(appState.draft, appState.decks).valid) return;
     const setupIdentity = () => JSON.stringify([
       appState.draft.selectionMode, appState.draft.deckId, appState.draft.cardCount,
@@ -742,7 +746,7 @@ function bindNew() {
     pendingStart = request;
     try {
       await cacheDeckAssets(appState.draft.deckId);
-      if (pendingStart !== request || !["new", "practice"].includes(parseRoute(window.location.pathname).name)
+      if (pendingStart !== request || !["new", "practice"].includes(parseRoute(routePath()).name)
         || appState.draft.selectionMode !== mode
         || !validateReadingSetup(appState.draft, appState.decks).valid
         || (mode === "choose" && setupIdentity() !== identity)) return;
@@ -1295,7 +1299,7 @@ function renderCardViewerOverlay({
       <div class="card-zoom-stage" id="card-viewer-stage">
         <figure class="card-zoom-figure" id="card-viewer-figure">
           ${isRevealed
-            ? `${card.imagePath ? `<img class="card-zoom-image" src="${escapeHtml(card.imagePath)}" alt="${escapeHtml(card.name)}" />` : "<div class='card-zoom-placeholder'>Revealed card</div>"}`
+            ? `${card.imagePath ? `<img class="card-zoom-image" src="${escapeHtml(imageUrl(card.imagePath))}" alt="${escapeHtml(card.name)}" />` : "<div class='card-zoom-placeholder'>Revealed card</div>"}`
             : `
               <button class="card-zoom-flip" id="card-viewer-flip" type="button" aria-label="Turn card over">
                 ${deckCardback ? `<img class="card-zoom-image" src="${escapeHtml(deckCardback)}" alt="Card back" />` : "<div class='card-zoom-placeholder'>Face Down</div>"}
@@ -1630,7 +1634,7 @@ function renderReading(readingId) {
 }
 
 function bindReading() {
-  const route = parseRoute(window.location.pathname);
+  const route = parseRoute(routePath());
   const reading = appState.readings.find((r) => r.id === route.readingId);
 
   document.querySelectorAll("[data-reading-card]").forEach((el) => {
@@ -1723,7 +1727,7 @@ function renderHistoryList() {
         const src = card.imagePath || deckById(r.deckId)?.cardback || "";
         const alt = card.imagePath ? escapeHtml(card.name) : "";
         const cardback = deckById(r.deckId)?.cardback || "";
-        return src ? `<img class="journal-thumb" src="${escapeHtml(src)}" data-history-cardback="${escapeHtml(cardback)}" data-history-fallback="${!card.imagePath}" alt="${alt}" loading="lazy" />` : `<span class="journal-thumb" aria-hidden="true"></span>`;
+        return src ? `<img class="journal-thumb" src="${escapeHtml(imageUrl(src))}" data-history-cardback="${escapeHtml(cardback)}" data-history-fallback="${!card.imagePath}" alt="${alt}" loading="lazy" />` : `<span class="journal-thumb" aria-hidden="true"></span>`;
       }).join("");
 
       const excerpt = Array.from((r.interpretation || "").trim()).slice(0, 120).join("");
@@ -1733,7 +1737,7 @@ function renderHistoryList() {
       return `
         <li>
           <div class="reading-journal-card">
-          <a data-reading-id="${escapeHtml(r.id)}" href="/reading/${escapeHtml(encodeURIComponent(r.id))}">
+          <a data-reading-id="${escapeHtml(r.id)}" href="${routeUrl(`/reading/${escapeHtml(encodeURIComponent(r.id))}`)}">
             ${thumbs ? `<div class="journal-thumbs" data-responsive-strip="history">${thumbs}</div>` : ""}
             <h3 class="journal-question">${escapeHtml(r.question)}</h3>
             ${excerpt ? `<p class="journal-excerpt">${escapeHtml(excerpt)}</p>` : ""}
@@ -1743,7 +1747,7 @@ function renderHistoryList() {
             </div>
           </a>
             <button class="journal-delete" data-delete-reading-id="${escapeHtml(r.id)}" aria-label="Delete reading" title="Delete reading">
-              <img src="/icons/cancelled-svgrepo-com.svg" alt="" />
+              <img src="${resourceUrl('icons/cancelled-svgrepo-com.svg')}" alt="" />
             </button>
           </div>
         </li>`;
@@ -1898,7 +1902,7 @@ function bindSettings() {
     getReadings: () => appState.readings,
     saveReadings: (readings) => storage.saveReadings(readings),
     setReadings: (readings) => { appState.readings = readings; },
-    active: () => parseRoute(window.location.pathname).name === "settings",
+    active: () => parseRoute(routePath()).name === "settings",
     show: ({ message, plan, pending }) => {
       const region = document.getElementById("import-preview");
       if (!region) return;

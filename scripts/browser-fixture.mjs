@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { withCleanup } from '../web/reading-setup-cleanup.mjs';
 import { generateCatalog } from './deck-catalog.mjs';
+import { buildPages } from './build-pages.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -162,18 +163,28 @@ export class Browser {
 
   async targetPoint(selector) {
     const encoded = JSON.stringify(selector);
-    await this.wait(`(() => { const e = document.querySelector(${encoded}); return e && !e.disabled && e.getClientRects().length; })()`, `clickable ${selector}`);
+    await this.wait(`(() => { const e = document.querySelector(${encoded}); return e && e.isConnected && !e.disabled && e.getClientRects().length; })()`, `clickable ${selector}`);
     await this.evaluate(`document.querySelector(${encoded}).scrollIntoView({block:'center', behavior:'instant'})`);
-    // Sample a stable rectangle so setup step/scroll animations cannot move the target away.
+    // Observe geometry and hit testing together on every sample, including the final one.
+    // A tall/clipped control's geometric center need not be inside the viewport.
     let previous;
     const point = await waitFor(async () => {
-      const box = await this.evaluate(`(() => { const r = document.querySelector(${encoded}).getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
-      const stable = previous && Math.abs(box.x - previous.x) < 0.1 && Math.abs(box.y - previous.y) < 0.1;
+      const box = await this.evaluate(`(() => {
+        const e = document.querySelector(${encoded});
+        if (!e || !e.isConnected || e.disabled || !e.getClientRects().length) return null;
+        const r = e.getBoundingClientRect();
+        const left = Math.max(0, r.left), top = Math.max(0, r.top);
+        const right = Math.min(innerWidth, r.right), bottom = Math.min(innerHeight, r.bottom);
+        if (!(right > left && bottom > top)) return null;
+        const x = (left + right) / 2, y = (top + bottom) / 2;
+        return {x, y, left, top, right, bottom, hit: e.contains(document.elementFromPoint(x, y))};
+      })()`);
+      assert.ok(box, `Visible input target: ${selector}`);
+      assert.ok(box.hit, `Unobscured input target: ${selector}`);
+      const stable = previous && ['left', 'top', 'right', 'bottom'].every(key => Math.abs(box[key] - previous[key]) < 0.1);
       previous = box;
-      return stable && box;
+      return stable && { x: box.x, y: box.y };
     }, `stable ${selector}`);
-    const hit = await this.evaluate(`document.querySelector(${encoded}).contains(document.elementFromPoint(${point.x},${point.y}))`);
-    assert.ok(hit, `Unobscured input target: ${selector}`);
     return point;
   }
 
@@ -320,7 +331,9 @@ export function waitForBuild(build, { timeout = 60000, stopProcess = stopOwnedPr
 }
 
 /** Build and serve only a private /tmp runtime; always dispose owned processes/profile/files. */
-export async function withBrowserFixture(journey, { staticOnly = false } = {}) {
+export async function withBrowserFixture(journey, { staticOnly = false, pages = false } = {}) {
+  if (pages) staticOnly = true;
+  const base = pages ? '/card-reading-recorder/' : '/';
   const directory = await mkdtemp('/tmp/card-reader-chrome-');
   const owned = { directory, logs: '' };
   const launch = (command, args, options = {}) => {
@@ -332,6 +345,7 @@ export async function withBrowserFixture(journey, { staticOnly = false } = {}) {
   };
   return withFixtureCleanup(async () => {
     await createFixture(directory);
+    if (pages) await buildPages({ root: join(directory, 'web'), output: join(directory, 'artifact'), base });
     if (!staticOnly) {
       const build = launch('go', ['build', '-p', '1', '-o', join(directory, 'server'), './cmd/server'], {
         cwd: root, env: { ...process.env, GOMAXPROCS: '2' },
@@ -341,11 +355,11 @@ export async function withBrowserFixture(journey, { staticOnly = false } = {}) {
     const port = await freePort();
     const origin = `http://127.0.0.1:${port}`;
     owned.server = staticOnly
-      ? launch(process.execPath, [join(root, 'scripts/serve-static.mjs')], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}` } })
+      ? launch(process.execPath, [join(root, 'scripts/serve-static.mjs')], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}`, ...(pages ? { WEB_ROOT: join(directory, 'artifact'), WEB_BASE: base, STATIC_404: '1' } : {}) } })
       : launch(join(directory, 'server'), [], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}` } });
     owned.stopServer = createOwnedServerStop(owned.server);
     await waitFor(async () => {
-      try { return (await fetch(`${origin}/decks/catalog.json`, { signal: AbortSignal.timeout(500) })).ok; } catch { return false; }
+      try { return (await fetch(`${origin}${base}decks/catalog.json`, { signal: AbortSignal.timeout(500) })).ok; } catch { return false; }
     }, 'fixture server');
     const profile = join(directory, 'chrome-profile');
     owned.chrome = launch('/usr/bin/google-chrome', [
@@ -365,8 +379,8 @@ export async function withBrowserFixture(journey, { staticOnly = false } = {}) {
       if (message.method === 'Network.requestWillBeSent') owned.browser.requestedUrls.push(message.params.request.url);
     });
     await owned.browser.send('Network.enable');
-    await owned.browser.send('Page.navigate', { url: origin });
+    await owned.browser.send('Page.navigate', { url: origin + base });
     await owned.browser.wait('Boolean(document.querySelector("#tile-new"))', 'application bootstrap');
-    await journey(owned.browser, { origin, decks: fixtureDecks, stopServer: owned.stopServer, fixtureDirectory: directory });
+    await journey(owned.browser, { origin, base, decks: fixtureDecks, stopServer: owned.stopServer, fixtureDirectory: directory });
   }, owned);
 }

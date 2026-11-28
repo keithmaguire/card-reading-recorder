@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
+    "build:pages": "node scripts/build-pages.mjs",
+    "journey:pages": "node scripts/pages-artifact-journey.mjs",
     "quality": "node scripts/quality-gates.mjs deterministic",
     "quality:all": "node scripts/quality-gates.mjs all --require-browser",
     "journey:drafts": "node scripts/unfinished-draft-journey.mjs",

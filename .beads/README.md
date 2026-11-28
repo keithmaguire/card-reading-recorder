@@ -1,5 +1,11 @@
 # Beads - AI-Native Issue Tracking
 
+## Privacy policy for this public repository
+
+Operational issue records and interaction logs are private. The local ignored Dolt database is authoritative; JSONL files are ignored and automatic export is disabled. Existing local records have not been deleted. Only reviewed shared configuration and hooks belong in public Git.
+
+Do not add this public GitHub repository as a Dolt replication remote, force-add private exports, or treat Git push as an issue database backup. Use a separate explicitly approved private destination for backups/replication. Excluding files now does not remove copies from previously published history; that cleanup requires separate authorization.
+
 Welcome to Beads! This repository uses **Beads** for issue tracking - a modern, AI-native tool designed to live directly in your codebase alongside your code.
 
 ## What is Beads?
@@ -26,7 +32,7 @@ bd show <issue-id>
 bd update <issue-id> --claim
 bd update <issue-id> --status done
 
-# Sync with Dolt remote
+# Sync ONLY with a separately approved private Dolt remote, if configured
 bd dolt push
 ```
 
@@ -47,7 +53,7 @@ Issues in Beads are:
 
 🚀 **Developer Focused**
 - Issues live in your repo, right next to your code
-- Works offline, syncs when you push
+- Works offline; issue replication is separate from Git code pushes
 - Fast, lightweight, and stays out of your way
 
 🔧 **Git Integration**

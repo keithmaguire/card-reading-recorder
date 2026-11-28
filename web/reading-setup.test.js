@@ -1,3 +1,4 @@
+import { installDeployment } from '../scripts/vm-deployment.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -379,7 +380,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     createReadingStorage, createReadingImportController, DECK_CACHE_NAME,
     generatePracticeQuery: () => ({ description: `Visitor ${++calls.generate}.`, question: "Will my journey succeed?" }),
     ...core, validateReadingSetup, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, moveChosenCard, document,
-    renderChosenCards, renderChosenGallery, renderChosenSelection, renderCardGrid,
+    renderChosenCards, renderChosenGallery, renderChosenSelection, renderCardGridRaw: renderCardGrid,
     crypto: { randomUUID: () => "saved-reading" },
     get localStorage() {
       if (storageFailure.getter) throw new Error("Storage getter blocked");
@@ -404,6 +405,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     realDrawCards: null,
     recordDraw: () => { calls.draw++; },
   });
+  installDeployment(context);
   runInContext(source, context);
   runInContext(`
     if (!${realPanel}) renderPagePanel = ({ body }) => body;

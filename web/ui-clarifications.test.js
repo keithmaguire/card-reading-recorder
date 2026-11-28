@@ -1,3 +1,4 @@
+import { installDeployment } from '../scripts/vm-deployment.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,6 +19,7 @@ function harness() {
     navigator: { onLine: true }, document: { querySelector: () => ({
       addEventListener(_type, handler) { click = handler; }, getAttribute: () => '/history',
     }) } });
+  installDeployment(context);
   runInContext(source, context);
   const run = code => runInContext(code, context);
   return { run, click: () => click() };

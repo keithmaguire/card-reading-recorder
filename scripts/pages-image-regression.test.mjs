@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { File } from 'node:buffer';
+import { createShareContent } from '../web/app-share.js';
+test('actual attachment loader and HTML preparation resolve legacy absolute snapshots without mutation', async () => {
+ const dir = await mkdtemp(`${tmpdir()}/pages-images-`);
+ await writeFile(dir+'/package.json', '{"type":"module"}');
+ for (const name of ['app-core.js','deployment.js','saved-interpretation.js']) await writeFile(dir+'/'+name, await readFile(new URL('../web/'+name, import.meta.url)));
+ await writeFile(dir+'/deployment-config.js', `export const BASE='/repo/'; export const ROOT_DECK_IDS=['alpha'];`);
+ const core = await import(pathToFileURL(dir+'/app-core.js'));
+ const source = await readFile(new URL('../web/app.js', import.meta.url),'utf8');
+ const loader = source.slice(source.indexOf('async function buildCardImageFile('), source.indexOf('\nfunction guessImageMimeType('));
+ const requested=[];
+ const context={ File, absoluteUrl: p=>core.absoluteUrl(p,'https://fixture.invalid'), sanitizeFilename: core.sanitizeFilename, extensionForMimeType:()=> 'png', fetch: async url=>{requested.push(url); return new Response(new Blob(['fixture'],{type:'image/png'}));} };
+ runInNewContext(loader+'\nthis.load=buildCardImageFile;',context);
+ const reading={cards:['https://fixture.invalid/decks/alpha/a.png','/decks/alpha/a.png','https://external.invalid/decks/alpha/a.png','/other/decks/alpha/a.png'].map((imagePath,i)=>({imagePath,position:i+1,name:'card'}))};
+ const before=JSON.stringify(reading);
+ const content=createShareContent({reading},{loadCardImageFile:context.load,loadFileDataUrl:async()=> 'data:image/png;base64,YQ==',decodeImage:async()=>true,canShareFiles:()=>true});
+ await content.getHtml(); await content.getMessage();
+ assert.deepEqual(requested.slice(0,4), ['https://fixture.invalid/repo/decks/alpha/a.png','https://fixture.invalid/repo/decks/alpha/a.png','https://external.invalid/decks/alpha/a.png','https://fixture.invalid/other/decks/alpha/a.png']);
+ assert.equal(JSON.stringify(reading),before);
+});

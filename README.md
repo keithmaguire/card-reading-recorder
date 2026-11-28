@@ -2,6 +2,8 @@
 
 All code in this project has been written by LLMs, primarily Codex, but also Claude.
 
+See [publication privacy guidance](docs/publication-privacy.md) before adding credentials, personal reading exports, logs or issue-tracker data to this public repository.
+
 A local-first static card reading PWA built with HTML, CSS and vanilla JavaScript. Go is an optional local hosting convenience, not a production requirement.
 
 Presentation sources and editing recipes: [Design source guide](web/design/README.md).
@@ -80,11 +82,28 @@ Run it:
 ADDR=:8080 ./card-reader
 ```
 
-## Deploy as Static Files (Recommended)
+## Deploy with GitHub Pages
+
+For this repository, the Pages workflow publishes to **https://keithmaguire.github.io/card-reading-recorder/**.
+
+1. Commit and push these deployment changes to `master`.
+2. On GitHub, open **Settings → Pages → Build and deployment → Source → GitHub Actions**.
+3. In **Actions → Pages**, choose **Run workflow** if a deployment has not already started. Future pushes to `master` deploy automatically.
+4. Wait for the Pages job to succeed, then open its reported deployment URL. If Pages is unavailable, check the repository visibility/plan and Pages environment settings.
+
+The workflow validates the deck catalog and design sources, then builds and uploads only the runtime artifact at `dist/pages`. Go and Node are not required on the published site. Hosted deployment has not been executed locally; enabling Pages and pushing are separate steps.
+
+For a local build, run `npm run build:pages`. The output directory must not already exist: use `node scripts/build-pages.mjs /path/to/a/new/output-directory` for another build, or deliberately remove only a previous generated build. Do not upload the raw repository for project Pages.
+
+The artifact supports `/card-reading-recorder/` assets, manifest and service-worker scope. App routes use hashes, such as `/card-reading-recorder/#/history`, because Pages does not provide SPA rewrites. Its caches are isolated from root-hosted copies and other deployments. Root local hosting still supports the existing path routes. A different repository name/base requires updating the builder's configured base before deploying.
+
+Initial caching still needs a connection; after installation, reading/editing and cached decks work offline. Browser storage is origin-scoped, not a server database or cross-device sync. Do not host mutually untrusted apps on the same origin expecting path-based data isolation.
+
+## Deploy as Static Files (Root Hosting)
 
 Run `npm run decks:check`, then upload **the contents of `web/`**, including `decks/catalog.json` and every deck image, to the document root of an HTTPS site. No Go, Node, Python, database or application API is needed on the host. Publish catalog and assets together, preferably as an atomic release.
 
-The app uses root-relative URLs: host it at `https://cards.example.com/`, not `/cards/` or `file://`. The host must serve `index.html` for extensionless app routes such as `/new`, `/practice`, `/draw`, `/history`, `/settings`, `/browse` and `/reading/:id`. Missing scripts, JSON, images and other assets must remain real 404s, not HTML responses. Use correct MIME types, permit the root-scoped service worker and revalidate `sw.js`, the catalog and shell assets rather than caching them indefinitely as immutable. HTTPS is required for offline/PWA support; local HTTP is an exception.
+For raw `web/` deployment, host it at `https://cards.example.com/`, not an arbitrary subfolder or `file://`. Use the built artifact described above for project GitHub Pages. The host must serve `index.html` for extensionless app routes such as `/new`, `/practice`, `/draw`, `/history`, `/settings`, `/browse` and `/reading/:id`. Missing scripts, JSON, images and other assets must remain real 404s, not HTML responses. Use correct MIME types, permit the root-scoped service worker and revalidate `sw.js`, the catalog and shell assets rather than caching them indefinitely as immutable. HTTPS is required for offline/PWA support; local HTTP is an exception.
 
 Example Nginx routing (inside a server configured with your HTTPS certificate):
 

@@ -1,3 +1,4 @@
+import { imageUrl } from "./deployment.js";
 import { escapeHtml } from "./app-core.js";
 import { portableStyles } from "./design/portable.js";
 
@@ -129,7 +130,7 @@ export async function buildSharePreviewMarkup(mode, content) {
 function safeImageUrl(value) {
   if (typeof value !== "string" || !value.trim()) return "";
   try {
-    const url = new URL(value, globalThis.location?.origin || "https://card-reader.invalid/");
+    const url = new URL(imageUrl(value), globalThis.location?.origin || "https://card-reader.invalid/");
     return ["http:", "https:"].includes(url.protocol) ? url.href : "";
   } catch (_) {
     return "";
