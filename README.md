@@ -1,5 +1,7 @@
 # Card Reader PWA
 
+All code in this project has been written by LLMs, primarily Codex, but also Claude.
+
 A local-first static card reading PWA built with HTML, CSS and vanilla JavaScript. Go is an optional local hosting convenience, not a production requirement.
 
 Presentation sources and editing recipes: [Design source guide](web/design/README.md).

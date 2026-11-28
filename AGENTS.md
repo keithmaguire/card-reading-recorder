@@ -101,14 +101,23 @@ bd close bd-42 --reason "Completed" --json
    - `bd create "Found bug" --description="Details about what was found" -p 1 --deps discovered-from:<parent-id>`
 5. **Complete**: `bd close <id> --reason "Done"`
 
-### Local Storage
+### Git Remote and Beads Synchronization
 
-This repository has no Git or Dolt remote configured. Work stays local:
+The repository has a GitHub remote:
 
-- Beads stores issues in the local Dolt database.
-- `.beads/issues.jsonl` is a passive export, not a sync protocol or source of truth.
-- Do not run `git pull`, `git push`, `bd sync`, or Dolt remote sync commands.
-- Missing-remote warnings are expected; do not configure a remote unless the user requests it.
+- `origin`: `https://github.com/keithmaguire/card-reading-recorder.git`
+- The primary branch is `master`, tracking `origin/master`.
+- Verify the actual checkout, branch, upstream and remote with `git status -sb`, `git branch --show-current` and `git remote -v`; do not assume a worker branch is the primary branch.
+- The old local-only/no-remote restriction no longer applies. Normal authorized Git integration and pushes use `origin` and the current branch's configured upstream.
+- Remote availability is not blanket commit/push permission. The conservative profile remains active: commit, pull/rebase, push and remote issue sync require user/orchestrator authority. Never force-push, rewrite published history or create/delete remote branches without specific authorization.
+
+Beads synchronization is separate from code synchronization:
+
+- Beads stores issues and history in the local Dolt database. `.beads/issues.jsonl` is a passive export, not the database, a complete backup or a cross-machine sync protocol.
+- At this update, Git `origin` is configured but `bd dolt remote list --json` is empty. A successful `git push` does not mean the Beads database was synchronized.
+- Inspect `bd dolt remote list --json` before issue sync. Do not use the obsolete `bd sync` workflow or commit the local Dolt database into Git.
+- If the user authorizes configuring Beads replication to this GitHub repository, the current CLI recommends `bd dolt remote add origin git+https://github.com/keithmaguire/card-reading-recorder.git`. This is a setup instruction, not evidence that setup has happened. Then use authorized `bd dolt pull` / `bd dolt push` for issue replication, following the installed CLI's guidance.
+- Report unconfigured or failed Dolt sync separately from Git push status. Do not silently configure remotes, discard issue history, or claim remote backup from the JSONL export alone.
 
 ### Important Rules
 
@@ -124,18 +133,21 @@ For more details, see README.md and docs/QUICKSTART.md.
 
 ## Landing the Plane (Session Completion)
 
-**When ending a work session**, complete the local-only workflow below. No remote operation is required for completion.
+**When ending a work session**, distinguish implementation completion, local commits, Git publication and Beads replication.
 
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **Inspect local changes** - Run `git status` and review the diff
-5. **Hand off** - Report changed files, validation results, issue status, and any remaining work
+1. **File issues for remaining work** - Create issues for anything that needs follow-up.
+2. **Run quality gates** (if code changed) - Tests, linters, builds; include new files in whitespace checks.
+3. **Update issue status** - Close genuinely completed work and record remaining blockers honestly.
+4. **Inspect local changes** - Run `git status -sb` and review the complete diff. Preserve unrelated changes and stashes.
+5. **Integrate/publish when authorized** - The parent/integrating agent owns staging, logical commits and remote operations. Inspect/fetch the upstream before integration when authorized. With a clean worktree, use `git pull --rebase` if needed; stop on conflicts rather than discarding changes. Push to the configured upstream with `git push` (or set an upstream only when authorized). Never publish worker branches or unreviewed changes merely to make the tree clean.
+6. **Handle Beads replication separately** - When configured and authorized, synchronize the Dolt remote using `bd dolt pull` / `bd dolt push`; otherwise report that issue history remains local. Do not substitute Git push or JSONL export for this step.
+7. **Verify and hand off** - Report changed files, validation, issue status, current branch/commit, Git push result and Beads sync result. After an authorized push, verify with a fresh authorized fetch and `git status -sb`; report any ahead/behind state. If publication was requested but failed, report the exact command/error and do not call it published. If publication was not authorized, report the uncommitted/unpushed state rather than pushing automatically.
 
 **CRITICAL RULES:**
-- Do not push, pull, or run remote sync; this repository has no remote.
-- Do not commit unless explicitly authorized by the user.
-- Do not clear stashes or discard unrelated local changes.
-- Completion means validated local changes and a clear handoff, not a successful push.
+- `origin` exists; do not repeat stale claims that this repository has no Git remote.
+- Do not commit, pull/rebase, push or run Dolt remote sync without active authority. Never infer push permission from a request to edit files alone.
+- Delegated workers/reviewers do not stage, commit, sync or push unless explicitly assigned that authority; the parent owns integration.
+- Do not clear stashes, alter other worktrees or discard unrelated changes.
+- A requested publish/sync is incomplete until verified successful; a permission-gated local handoff must clearly say what has not been published.
 
 <!-- END BEADS INTEGRATION -->
