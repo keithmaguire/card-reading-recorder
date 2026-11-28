@@ -16,8 +16,10 @@ Keep private material outside `web/` and preferably outside the checkout. Pages 
 
 The optional Python HTTPS development server still requires care: its default LAN binding and filesystem-serving behavior are not an authenticated publication boundary. Prefer the loopback Node static server for local use, or explicitly restrict a development HTTPS server to trusted interfaces; never serve a directory containing personal files or secrets.
 
-## Existing public exposure
+## Historical cleanup and limits
 
-The audit found no credential-like matches across the scanned published history, but did find personal email in commit metadata and issue-owner fields, plus local paths and device-testing context in historical issue notes. Current exclusions do not remove those historical copies. Removing them needs a separately scoped, backed-up history rewrite and lease-protected push. Cached GitHub objects, forks and prior clones cannot be recalled by a rewrite. Any actual exposed credential must be revoked/rotated rather than merely deleted.
+The initial audit found no credential-like matches, but found personal email in commit metadata and issue-owner fields, plus local paths and device-testing context in issue notes. With explicit user approval, published `master` was subsequently rewritten to replace personal author/committer email with the verified GitHub noreply identity and remove both operational Beads JSONL files throughout its history.
 
-No historical cleanup, source publication or repository-wide identity rewrite is implied by these preventive changes.
+Independent verification compared every source/result commit: all other tracked file bytes, commit messages, names, dates and parent relationships were preserved. Other local branches/worktrees were intentionally left unchanged and must not be blindly merged or pushed, because they retain pre-cleanup history. Private verified backups remain outside this repository. Local Beads data was preserved, not erased.
+
+The rewrite was published with an explicit remote lease and the resulting remote ref was verified. This removes the targeted data from reachable published `master` history, not copies held in cached GitHub objects, forks, old links or previous clones. GitHub Support may be needed to purge retained sensitive objects. Any actual exposed credential must be revoked/rotated rather than merely deleted; no credential was identified by this audit.
