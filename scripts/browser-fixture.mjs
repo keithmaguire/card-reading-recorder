@@ -109,7 +109,9 @@ async function createFixture(directory) {
 
 /** Minimal dependency-free CDP client. evaluate is for DOM observations/instrumentation only. */
 export class Browser {
-  constructor(socket) {
+  constructor(socket, { targetTimeout = 10000 } = {}) {
+    assert.ok(Number.isFinite(targetTimeout) && targetTimeout > 0, 'Positive target acquisition timeout');
+    this.targetTimeout = targetTimeout;
     this.socket = socket;
     this.sequence = 0;
     this.pending = new Map();
@@ -139,20 +141,26 @@ export class Browser {
     }
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, timeout = 10000) {
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`CDP timeout: ${method}`));
-      }, 10000);
+      }, timeout);
       this.pending.set(id, { resolve, reject, timer });
-      this.socket.send(JSON.stringify({ id, method, params }));
+      try {
+        this.socket.send(JSON.stringify({ id, method, params }));
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 
-  async evaluate(expression) {
-    const result = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  async evaluate(expression, timeout = 10000) {
+    const result = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, timeout);
     if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
     return result.result.value;
   }
@@ -163,29 +171,37 @@ export class Browser {
 
   async targetPoint(selector) {
     const encoded = JSON.stringify(selector);
-    await this.wait(`(() => { const e = document.querySelector(${encoded}); return e && e.isConnected && !e.disabled && e.getClientRects().length; })()`, `clickable ${selector}`);
-    await this.evaluate(`document.querySelector(${encoded}).scrollIntoView({block:'center', behavior:'instant'})`);
-    // Observe geometry and hit testing together on every sample, including the final one.
-    // A tall/clipped control's geometric center need not be inside the viewport.
-    let previous;
-    const point = await waitFor(async () => {
+    const deadline = Date.now() + this.targetTimeout;
+    let previous, scroll = true;
+    let reason = `Visible input target: ${selector}`;
+    // Acquisition may overlap layout/disclosure changes. Only two consecutive fresh,
+    // visible, unobscured samples authorize native input; CDP errors still propagate.
+    while (Date.now() < deadline) {
       const box = await this.evaluate(`(() => {
         const e = document.querySelector(${encoded});
         if (!e || !e.isConnected || e.disabled || !e.getClientRects().length) return null;
+        if (${scroll}) e.scrollIntoView({block:'center', behavior:'instant'});
         const r = e.getBoundingClientRect();
+        if (!e.isConnected || e.disabled || !e.getClientRects().length) return null;
         const left = Math.max(0, r.left), top = Math.max(0, r.top);
         const right = Math.min(innerWidth, r.right), bottom = Math.min(innerHeight, r.bottom);
         if (!(right > left && bottom > top)) return null;
         const x = (left + right) / 2, y = (top + bottom) / 2;
         return {x, y, left, top, right, bottom, hit: e.contains(document.elementFromPoint(x, y))};
-      })()`);
-      assert.ok(box, `Visible input target: ${selector}`);
-      assert.ok(box.hit, `Unobscured input target: ${selector}`);
-      const stable = previous && ['left', 'top', 'right', 'bottom'].every(key => Math.abs(box[key] - previous[key]) < 0.1);
-      previous = box;
-      return stable && { x: box.x, y: box.y };
-    }, `stable ${selector}`);
-    return point;
+      })()`, Math.max(1, deadline - Date.now()));
+      scroll = !box || !box.hit;
+      if (!box || !box.hit) {
+        reason = `${box ? 'Unobscured' : 'Visible'} input target: ${selector}`;
+        previous = undefined;
+      } else {
+        const stable = previous && ['left', 'top', 'right', 'bottom'].every(key => Math.abs(box[key] - previous[key]) < 0.1);
+        if (stable && Date.now() < deadline) return { x: box.x, y: box.y };
+        reason = `stable ${selector}`;
+        previous = box;
+      }
+      await sleep(Math.min(25, Math.max(0, deadline - Date.now())));
+    }
+    throw new Error(`Timed out waiting for ${reason}`);
   }
 
   async click(selector) {
