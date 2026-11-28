@@ -202,7 +202,7 @@ The server SHALL discover valid folders under the decks directory using their ma
 - **THEN** the deck becomes available in setup and browsing controls
 
 ### Requirement: App branding SHALL retain configured labels
-The app shell SHALL display "Interpretations" and "My Cards Companion".
+The app shell SHALL display "Interpretations" and "Card Reading Recorder", with subtitle "Draw cards, record your interpretation and review your reading history".
 
 #### Scenario: Display app shell
 - **WHEN** the application shell loads
