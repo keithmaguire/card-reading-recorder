@@ -191,7 +191,6 @@ export function buildReadingPayload(reading, options = {}) {
     shareTitle: `Reading - ${date} - ${resolvedDeckLabel}`,
     emailSubject: `Reading - ${date} - ${resolvedDeckLabel}`,
     textFilename: `${base}.txt`,
-    jsonFilename: `${base}.json`,
     textContent,
     messageTextContent: textContent,
     jsonContent: JSON.stringify({
@@ -273,7 +272,6 @@ export function buildArchivePayload(readings, selectedIds = [], options = {}) {
     shareTitle: `Reading Archive - ${localDate(nowIso)}`,
     emailSubject: `Reading Archive - ${localDate(nowIso)}`,
     textFilename: `reading-archive-${stamp}.txt`,
-    jsonFilename: `reading-archive-${stamp}.json`,
     readings: selectedReadings,
     textContent: header.concat(blocks).join("\n"),
     jsonContent: JSON.stringify({

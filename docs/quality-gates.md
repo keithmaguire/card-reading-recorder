@@ -26,7 +26,6 @@ The browser plan runs these actual scripts serially with Node:
 | html-file-journey.mjs | portable HTML download/preview |
 | plain-text-email-journey.mjs | plain-text email |
 | unfinished-draft-journey.mjs | unfinished draft restore |
-| reading-import-journey.mjs | import validation and recovery |
 | ui-residual-journey.mjs | residual UI/modal behavior |
 | reduced-motion-journey.mjs | reduced-motion presentation |
 | practice-query-journey.mjs | one invocation: all 25 practice/offline checks, including direct API 404 |

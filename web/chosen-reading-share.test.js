@@ -37,13 +37,12 @@ const singleBase = `reading-${readingDate}-sky-deck-what-have-i-chosen-from-rand
 const singleMetadata = {
   shareTitle: `Reading - ${readingDate} - Sky Deck`,
   emailSubject: `Reading - ${readingDate} - Sky Deck`,
-  textFilename: `${singleBase}.txt`, jsonFilename: `${singleBase}.json`,
+  textFilename: `${singleBase}.txt`,
 };
 const archiveMetadata = {
   shareTitle: `Reading Archive - ${archiveDate.date}`,
   emailSubject: `Reading Archive - ${archiveDate.date}`,
   textFilename: `reading-archive-${archiveDate.stamp}.txt`,
-  jsonFilename: `reading-archive-${archiveDate.stamp}.json`,
 };
 
 function assertMetadata(payload, expected) {
@@ -120,7 +119,7 @@ test("reordered chosen draft snapshots and single exports retain the exact mode-
   assert.match(reading.id, /^r-\d+$/);
   assertSnapshot(reading);
   const payload = buildReadingPayload(reading, { origin: "https://example.test" });
-  keys(payload, ["shareTitle", "emailSubject", "textFilename", "jsonFilename",
+  keys(payload, ["shareTitle", "emailSubject", "textFilename",
     "textContent", "messageTextContent", "jsonContent", "reading"]);
   assertMetadata(payload, singleMetadata);
   const expectedJson = {
@@ -204,7 +203,7 @@ for (const includeLegacy of [false, true]) {
       includeLegacy ? [legacy.id, reading.id] : [reading.id], {
         nowIso: exportedAt, deckLabelResolver: (id) => id === "old" ? "Old Deck" : id,
       });
-    keys(payload, ["shareTitle", "emailSubject", "textFilename", "jsonFilename", "readings", "textContent", "jsonContent"]);
+    keys(payload, ["shareTitle", "emailSubject", "textFilename", "readings", "textContent", "jsonContent"]);
     assertMetadata(payload, archiveMetadata);
     const expectedText = [
       "Reading Archive", `Total Readings: ${includeLegacy ? 2 : 1}`, `Exported: ${exportedAt}`, "",

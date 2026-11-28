@@ -7,7 +7,6 @@ import { activateDialog, captureDialogReturnFocus } from './dialog-lifecycle.js'
 import * as core from "./app-core.js";
 import { draftSnapshot, validateDraft, createDraftWriter } from "./unfinished-draft.js";
 import { createReadingStorage } from "./reading-storage.js";
-import { createReadingImportController } from "./reading-import.js";
 import { DECK_CACHE_NAME } from "./deck-cache.js";
 import { saveInterpretation, createInterpretationEditor } from './saved-interpretation.js';
 import { renderCardGrid } from "./app-ui.js";
@@ -377,7 +376,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
   const context = createContext({
     activateDialog, captureDialogReturnFocus, saveInterpretation, createInterpretationEditor,
     draftSnapshot, validateDraft, createDraftWriter, setTimeout, clearTimeout,
-    createReadingStorage, createReadingImportController, DECK_CACHE_NAME,
+    createReadingStorage, DECK_CACHE_NAME,
     generatePracticeQuery: () => ({ description: `Visitor ${++calls.generate}.`, question: "Will my journey succeed?" }),
     ...core, validateReadingSetup, createReadingDraft, changeSelectionMode, changeDraftDeck, changeDraftCount, addChosenCard, removeChosenCard, moveChosenCard, document,
     renderChosenCards, renderChosenGallery, renderChosenSelection, renderCardGridRaw: renderCardGrid,

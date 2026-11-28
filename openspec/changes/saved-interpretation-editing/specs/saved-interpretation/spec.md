@@ -38,12 +38,12 @@ Cancel and route navigation SHALL NOT commit edits. Changed input SHALL receive 
 - **THEN** the original remains unchanged until that successful retry, which commits the pending interpretation and exactly one timestamp
 
 ### Requirement: Edit records SHALL survive compatible persistence and sharing
-Creation and edit dates SHALL be separately labelled in saved detail and Text/HTML exports. Internal JSON output and strict legacy import SHALL roundtrip the optional timestamp array exactly; legacy records lacking it SHALL require no migration. Invalid timestamp arrays SHALL reject import and timestamp-only differences SHALL be conflicts rather than silently overwritten or discarded. Complete interpretation Unicode and existing carriage returns SHALL survive no-op editing, persistence and exports. Supported native input provenance SHALL preserve line-ending spellings outside the edited range; newly entered line breaks MAY be LF. HTML SHALL remain escaped, portable and ordered.
+Creation and edit dates SHALL be separately labelled in saved detail and Text/HTML exports. Persistence and prepared sharing payloads SHALL preserve the optional timestamp array exactly; legacy saved records lacking it SHALL require no migration. Storage normalization SHALL reject invalid timestamp arrays. Legacy JSON restore obligations are superseded by remove-legacy-json and SHALL NOT be promoted during archive. Complete interpretation Unicode and existing carriage returns SHALL survive no-op editing, persistence and exports. Supported native input provenance SHALL preserve line-ending spellings outside the edited range; newly entered line breaks MAY be LF. HTML SHALL remain escaped, portable and ordered.
 
-#### Scenario: Export and import editing metadata
-- **WHEN** an edited record is exported and imported
-- **THEN** its complete interpretation, original creation date, ordered cards and edit timestamps survive exactly, with a timestamp-only same-ID difference reported as a conflict
+#### Scenario: Persist and share editing metadata
+- **WHEN** an edited record is reloaded and shared
+- **THEN** its complete interpretation, original creation date, ordered cards and edit timestamps survive exactly without a restore API
 
-#### Scenario: Import invalid or legacy metadata
-- **WHEN** legacy records without edit timestamps or records with malformed timestamp arrays are imported
-- **THEN** the legacy records retain their supported original shape while malformed audit arrays are rejected before persistence
+#### Scenario: Load invalid or legacy metadata
+- **WHEN** storage contains legacy records without edit timestamps or malformed timestamp arrays
+- **THEN** legacy records retain their supported original shape while storage normalization rejects malformed audit arrays

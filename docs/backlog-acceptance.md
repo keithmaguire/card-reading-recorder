@@ -4,9 +4,9 @@ The user authorized implementing all open Beads work using the defined agents. A
 
 ## Implemented scope
 
-Static catalog and deployment tooling; guarded transactional storage with unread-History write prevention; centralized browser/layout/brand/artwork/portable HTML presentation and fail-closed ownership/resource guards; keyboard deck navigation, bounded Unicode excerpts, nonrecursive image fallback and help-first Settings; versioned draft autosave with explicit Home resume/discard; strict legacy JSON preview/confirmation/non-overwriting merge and route-safe metadata preservation; shared accessible dialog lifecycle; extracted import controller; serial deterministic/browser quality gates and dormant CI configuration.
+Static catalog and deployment tooling; guarded transactional storage with unread-History write prevention; centralized browser/layout/brand/artwork/portable HTML presentation and fail-closed ownership/resource guards; keyboard deck navigation, bounded Unicode excerpts, nonrecursive image fallback and help-first Settings; versioned draft autosave with explicit Home resume/discard; shared accessible dialog lifecycle; serial deterministic/browser quality gates and dormant CI configuration.
 
-Original saved-record fields, final card order, complete-deck offline truth, fresh Practice entry, user interpretation edits, plain-text Email and self-contained HTML outputs are protected. Import does not restore visible JSON export or import current HTML/Text downloads. Draft restoration is explicit, not an override of fresh entry.
+Original saved-record fields, final card order, complete-deck offline truth, fresh Practice entry, user interpretation edits, plain-text Email and self-contained HTML outputs are protected. Legacy JSON restore is removed by xt0; historical import evidence below is not a current capability or requirement. Draft restoration is explicit, not an override of fresh entry.
 
 ## Executed evidence
 

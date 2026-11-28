@@ -126,13 +126,13 @@ await withBrowserFixture(async (browser, { origin, base, decks, stopServer }) =>
   const manifest = await (await fetch(origin + definition.manifestPath)).json();
   const deckAssets = [base + 'decks/catalog.json', definition.manifestPath, definition.cardback, ...manifest.cards.map(c => definition.basePath + '/' + c.filename)];
   // Discover the complete installed shell, including dynamically consumed modules.
-  const shellAssets = await browser.evaluate(`(async () => (await (await caches.open(${JSON.stringify(deploymentId + 'card-reader-app-shell-v31')})).keys()).map(r => r.url))()`);
+  const shellAssets = await browser.evaluate(`(async () => (await (await caches.open(${JSON.stringify(deploymentId + 'card-reader-app-shell-v33')})).keys()).map(r => r.url))()`);
   assert.ok(shellAssets.length > 20, 'installed shell inventory');
-  for (const asset of ['', 'app.js', 'styles.css', 'deployment.js', 'deployment-config.js', 'worker-config.js', 'reading-draft.js', 'reading-storage.js', 'dialog-lifecycle.js', 'reading-import.js', 'saved-interpretation.js', 'unfinished-draft.js', 'practice-generator.js', 'reading-validation.js', 'chosen-cards-ui.js', 'deck-cache.js', 'app-core.js', 'app-ui.js', 'app-share.js', 'design/styles.css', 'design/layout.js', 'design/portable.js', 'manifest.webmanifest', 'icons/icon-192.svg', 'icons/icon-512.svg']) {
+  for (const asset of ['', 'app.js', 'styles.css', 'deployment.js', 'deployment-config.js', 'worker-config.js', 'reading-draft.js', 'reading-storage.js', 'dialog-lifecycle.js', 'saved-interpretation.js', 'unfinished-draft.js', 'practice-generator.js', 'reading-validation.js', 'chosen-cards-ui.js', 'deck-cache.js', 'app-core.js', 'app-ui.js', 'app-share.js', 'design/styles.css', 'design/layout.js', 'design/portable.js', 'manifest.webmanifest', 'icons/icon-192.svg', 'icons/icon-512.svg']) {
     assert.ok(shellAssets.includes(origin + base + asset), `installed shell includes ${asset || 'document'}`);
   }
   await browser.wait(`(async () => {
-    const shell = await caches.open(${JSON.stringify(deploymentId + 'card-reader-app-shell-v31')});
+    const shell = await caches.open(${JSON.stringify(deploymentId + 'card-reader-app-shell-v33')});
     const deck = await caches.open(${JSON.stringify(deploymentId + 'card-reader-deck-assets-v3')});
     return (await Promise.all(${JSON.stringify(shellAssets)}.map(async p => (await shell.match(p))?.ok))).every(Boolean)
       && (await Promise.all(${JSON.stringify(deckAssets)}.map(async p => (await deck.match(p))?.ok))).every(Boolean);

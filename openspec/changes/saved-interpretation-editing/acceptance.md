@@ -1,5 +1,7 @@
 # Implementation acceptance
 
+Historical evidence: xt0 subsequently removed legacy JSON restore. Import/conflict assertions below describe the former implementation, not current obligations. Durable editing, storage validation and Text/HTML fidelity remain required.
+
 User confirmed interpretation-only editing and one date/time for each saved edit, without rollback. Beads `card-reader-codex-ycs` tracks implementation.
 
 Implemented explicit saved-detail Edit interpretation / Save changes / Cancel. Initial Save Reading remains valid with unfinished text. Changed successful saves update the same identity and append one optional ISO timestamp; fixed fields and creation order remain unchanged. No-op and failed/cancelled edits append nothing. Creation and edit dates are separately shown in saved detail and exports. Optional metadata roundtrips persistence and strict import, with malformed metadata rejected and conflicts preserved.

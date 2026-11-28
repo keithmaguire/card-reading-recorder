@@ -25,7 +25,7 @@ The user confirmed these choices during reconciliation:
 | `centralized-design-system` | Implemented and verified across online/offline, responsive, motion, viewer and portable-export surfaces; pending canonical promotion review. | `card-reader-codex-t2o` |
 | `static-deck-catalog` | Static-only hosting, developer catalog and migration implemented and verified; pending promotion. | `card-reader-codex-4id` |
 | `unfinished-reading-drafts` | Explicit recovery and safe versioned autosave implemented; real storage/reload/save/discard verified. | `card-reader-codex-cym` |
-| `restore-legacy-json` | Strict previewed legacy import, non-overwriting merge and safe identity roundtrip implemented and verified. | `card-reader-codex-h7p` |
+| `remove-legacy-json` | Complete restore removal supersedes h7p; historical restore delta archived without promotion. | `xt0` |
 | `practice-query` | User-approved implementation and automated/Chrome offline acceptance complete; retained active pending canonical promotion/archival review. See its acceptance record. | `card-reader-codex-v23` (proposal), `card-reader-codex-xu2` (implementation) |
 
 Historical proposal/design/checklist material is labelled where it conflicts with the reconciled baseline. Original full deltas remain in Git history. No historical checkbox was automatically marked complete. Do not interpret `openspec list` task counts as Beads progress: newer changes intentionally use Beads rather than a duplicate `tasks.md` tracker.

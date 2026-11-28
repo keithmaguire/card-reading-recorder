@@ -39,11 +39,10 @@ await withBrowserFixture(async (browser, { origin }) => {
   assert.deepEqual(await stored(), edited);
   const roundtrip = await browser.evaluate(`(async () => {
     const {buildReadingPayload, buildArchivePayload} = await import('/app-core.js');
-    const {parseReadingImport} = await import('/reading-import.js');
     const reading = JSON.parse(localStorage.getItem('card_reader_readings'))[0];
-    return [buildReadingPayload(reading), buildArchivePayload([reading], [reading.id])].map(p => parseReadingImport(p.jsonContent));
+    return [buildReadingPayload(reading), buildArchivePayload([reading], [reading.id])].map(p => JSON.parse(p.jsonContent));
   })()`);
-  assert.deepEqual(roundtrip, [[edited], [edited]]);
+  assert.deepEqual(roundtrip.map(p => p.readings || [p.reading]), [[edited], [edited]]);
   // Real key events must distinguish the first and second identical LF.
   for (const [position, expected] of [[1, 'A\nB'], [2, 'A\r\nB']]) {
     const fixture = { ...original, interpretation: 'A\r\n\nB' };
@@ -58,5 +57,5 @@ await withBrowserFixture(async (browser, { origin }) => {
     await browser.click('#save-interpretation');
     assert.equal((await stored()).interpretation, expected);
   }
-  console.log('Saved editing native normalization/no-op/insertion/quota/retry/reload/cancel/export-import/newline deletion passed');
+  console.log('Saved editing native normalization/no-op/insertion/quota/retry/reload/cancel/export/newline deletion passed');
 });

@@ -38,7 +38,6 @@ import {
 
 import { draftSnapshot, validateDraft, createDraftWriter } from "./unfinished-draft.js";
 import { createReadingStorage } from "./reading-storage.js";
-import { createReadingImportController } from "./reading-import.js";
 const QUESTION_PLACEHOLDER = "The question for this reading";
 function renderCardGrid(cards, options) {
   return renderCardGridRaw(cards.map(card => ({ ...card, imagePath: imageUrl(card.imagePath) })), options);
@@ -291,7 +290,6 @@ function registerServiceWorker() {
   navigator.serviceWorker.register(resourceUrl('sw.js'), { scope: BASE }).catch(() => {});
 }
 
-let readingImporter = null;
 let disposeViewerDialog = null;
 let restoreViewerFocus = null;
 let closeActiveShareSheet = null;
@@ -300,7 +298,6 @@ function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
   closeActiveShareSheet?.();
   disposeViewerDialog?.({ restore: false });
   disposeViewerDialog = null;
-  readingImporter?.cancel();
   const route = parseRoute(routePath());
   const isSetup = route.name === "new" || route.name === "practice";
   if (!isSetup || !preserveScroll) pendingStart = null;
@@ -1858,13 +1855,6 @@ function renderSettings() {
           <button id="share-archive" class="secondary">Share Archive</button>
         </div>
       </section>
-      <section class="settings-controls-card">
-        <h3>Restore legacy JSON readings</h3>
-        <label>Version 1.0 reading or archive file
-          <input id="import-readings" type="file" accept=".json,application/json">
-        </label>
-        <div id="import-preview" aria-live="polite"></div>
-      </section>
       <section class="settings-deck-library">
         <div class="settings-block-header">
           <div>
@@ -1898,30 +1888,6 @@ function renderSettings() {
 
 function bindSettings() {
   bindBackButton();
-  readingImporter = createReadingImportController({
-    getReadings: () => appState.readings,
-    saveReadings: (readings) => storage.saveReadings(readings),
-    setReadings: (readings) => { appState.readings = readings; },
-    active: () => parseRoute(routePath()).name === "settings",
-    show: ({ message, plan, pending }) => {
-      const region = document.getElementById("import-preview");
-      if (!region) return;
-      region.innerHTML = plan
-        ? `<p>${plan.added.length} to add; ${plan.identical.length} identical; ${plan.conflicts.length} conflicting (not imported).</p>
-          <ul>${pending.map((reading) => `<li>${escapeHtml(reading.question)}</li>`).join("")}</ul>
-          <div class="button-row"><button id="confirm-import">Confirm import</button><button id="cancel-import" class="secondary">Cancel</button></div>`
-        : `<p>${escapeHtml(message || "")}</p>`;
-      document.getElementById("confirm-import")?.addEventListener("click", () => readingImporter.confirm());
-      document.getElementById("cancel-import")?.addEventListener("click", () => { readingImporter.cancel(); region.textContent = "Import cancelled."; });
-    },
-  });
-  document.getElementById("import-readings")?.addEventListener("change", (event) => {
-    const file = event.target.files?.[0];
-    if (file) void readingImporter.select(file);
-    else readingImporter.cancel();
-    event.target.value = "";
-  });
-
   document.getElementById("save-defaults")?.addEventListener("click", () => {
     const defaults = {
       deckId: document.getElementById("default-deck").value,

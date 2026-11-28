@@ -42,7 +42,7 @@ test('Settings retains cache summary and editable defaults, not duplicate defaul
   const html = h.run('renderSettings()');
   assert.match(html, /settings-summary-label">Cached decks/);
   assert.doesNotMatch(html, /settings-summary-label">Default (deck|spread)/);
-  for (const id of ['default-deck', 'default-count', 'save-defaults', 'clear-cache', 'share-archive', 'import-readings']) {
+  for (const id of ['default-deck', 'default-count', 'save-defaults', 'clear-cache', 'share-archive']) {
     assert.ok(html.includes(`id="${id}"`));
   }
 });

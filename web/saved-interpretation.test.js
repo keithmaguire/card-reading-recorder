@@ -4,7 +4,7 @@ import { saveInterpretation } from './saved-interpretation.js';
 import { createInterpretationEditor, textareaText } from './saved-interpretation.js';
 import { createReadingStorage } from './reading-storage.js';
 import { normalizeStoredReadings, buildReadingPayload, buildArchivePayload } from './app-core.js';
-import { parseReadingImport, planReadingImport } from './reading-import.js';
+const decodeExport = content => { const json = JSON.parse(content); return json.readings || [json.reading]; };
 const snapshot = () => ({ id: 'r', createdAt: '2020-01-01T00:00:00.000Z', question: 'q', deckId: 'd', deckLabel: 'D', cardCount: 1, cards: [{ id: 'c', name: 'C', filename: 'c.jpg', imagePath: '/c.jpg', position: 1 }], interpretation: 'old' });
 const timestamp = '2026-02-03T04:05:06.789Z';
 test('real storage success/reload, empty edit, immutable snapshot and no-op', () => {
@@ -19,8 +19,7 @@ test('real storage success/reload, empty edit, immutable snapshot and no-op', ()
   assert.deepEqual(normalizeStoredReadings(storage.load().readings), [edited]);
   assert.deepEqual(original, snapshot());
   assert.equal(saveInterpretation(result.readings, 'r', '', () => { throw Error('must not write'); }).changed, false);
-  for (const payload of [buildReadingPayload(edited), buildArchivePayload([edited], [edited.id])]) assert.deepEqual(parseReadingImport(payload.jsonContent), [edited]);
-  assert.equal(planReadingImport([original], [edited]).conflicts.length, 1);
+  for (const payload of [buildReadingPayload(edited), buildArchivePayload([edited], [edited.id])]) assert.deepEqual(decodeExport(payload.jsonContent), [edited]);
 });
 test('failed real storage preserves original; retry appends only once and CR Unicode survives', () => {
   let blocked = true;
@@ -32,9 +31,9 @@ test('failed real storage preserves original; retry appends only once and CR Uni
   blocked = false;
   const result = saveInterpretation(readings, 'r', input, next => storage.saveReadings(next), () => timestamp);
   assert.deepEqual(result.readings[0].editTimestamps, [timestamp]);
-  assert.equal(parseReadingImport(buildReadingPayload(result.readings[0]).jsonContent)[0].interpretation, input);
+  assert.equal(decodeExport(buildReadingPayload(result.readings[0]).jsonContent)[0].interpretation, input);
 });
-test('textarea no-op never persists or dates; edited mixed breaks roundtrip every JSON export', () => {
+test('textarea no-op never persists or dates; edited mixed breaks roundtrip every prepared export', () => {
   const original = { ...snapshot(), interpretation: '雪𝄞\rfirst\r\nsecond\nlast😀' };
   const readings = [original];
   const editor = createInterpretationEditor(original.interpretation);
@@ -44,7 +43,7 @@ test('textarea no-op never persists or dates; edited mixed breaks roundtrip ever
   const edited = result.readings[0];
   assert.deepEqual(edited, { ...original, interpretation: '雪𝄞!\rfirst\r\nsecond\nlast😀', editTimestamps: [timestamp] });
   for (const payload of [buildReadingPayload(edited), buildArchivePayload([edited], ['r'])]) {
-    assert.deepEqual(parseReadingImport(payload.jsonContent), [edited]);
+    assert.deepEqual(decodeExport(payload.jsonContent), [edited]);
     assert.ok(payload.textContent.includes(edited.interpretation));
   }
   assert.deepEqual(normalizeStoredReadings([edited]), [edited]);
@@ -54,9 +53,6 @@ test('strict optional audit validation and old property absence', () => {
   assert.equal(Object.hasOwn(normalizeStoredReadings([original])[0], 'editTimestamps'), false);
   for (const value of [null, {}, ['bad'], ['2026-02-30T00:00:00.000Z'], [timestamp, 1], ['2026-01-01']]) {
     const bad = { ...original, editTimestamps: value };
-    assert.throws(() => parseReadingImport(JSON.stringify({ version: '1.0', reading: bad })));
     assert.deepEqual(normalizeStoredReadings([bad]), []);
   }
-  const a = { ...original, editTimestamps: [timestamp] };
-  assert.equal(planReadingImport([a], [{ ...a, editTimestamps: [] }]).conflicts.length, 1);
 });

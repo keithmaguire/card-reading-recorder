@@ -1,6 +1,6 @@
 # UI journey review
 
-Tracked in Beads `card-reader-codex-jl4`. Source/action review covered every application route, shared viewer, share sheet, import and unfinished-reading recovery. Native Chrome acceptance exercised wide (1280px) and narrow (390px) layouts in private static-host fixtures. Physical phone testing remains paused.
+Tracked in Beads `card-reader-codex-jl4`. Source/action review covered every application route, shared viewer, share sheet and unfinished-reading recovery. Legacy JSON restore was subsequently removed by xt0; import evidence below is historical, not a current requirement. Native Chrome acceptance exercised wide (1280px) and narrow (390px) layouts in private static-host fixtures. Physical phone testing remains paused.
 
 ## Action map
 
@@ -12,8 +12,7 @@ Tracked in Beads `card-reader-codex-jl4`. Source/action review covered every app
 | Saved detail | Read saved question/cards/interpretation → Share Reading | Inspect cards; History exit |
 | History | Search/filter → keyboard-accessible reading link → detail | Separate confirmed Delete; Home exit |
 | Browse | Select deck → card spread → inspect card | One Change deck action from spread; Home exit from deck selection |
-| Settings | Edit defaults → Save Defaults | Offline cache control, archive sharing, strict legacy import; Home exit; installation/help/developer instructions |
-| Import | Select file → validated preview → confirm/cancel | Failures preserve existing history and drafts; duplicates/conflicts do not overwrite |
+| Settings | Edit defaults → Save Defaults | Offline cache control, archive sharing; Home exit; installation/help/developer instructions |
 | Share | Four explicit send/save actions | Separately labelled Preview only controls, archive selection, separate image links, Close/Escape/outside exit |
 | Viewer | Inspect/navigate/turn card where applicable | Escape/outside/swipe close, focus trap/restoration, independently scrollable identity |
 | Recovery | Home Resume → validated setup/Draw | Explicit confirmed Discard; fresh New/Practice remains fresh |

@@ -22,7 +22,6 @@
     "journey:motion": "node scripts/reduced-motion-journey.mjs",
     "journey:chosen:input": "node scripts/chosen-input-journey.mjs",
     "journey:chosen:offline": "node scripts/chosen-reading-offline.mjs",
-    "journey:import": "node scripts/reading-import-journey.mjs",
     "journey:saved-edit": "node scripts/saved-interpretation-journey.mjs",
     "journey:practice": "node scripts/practice-query-journey.mjs"
   }

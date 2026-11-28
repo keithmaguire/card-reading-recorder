@@ -8,7 +8,7 @@ export const chromePath = '/usr/bin/google-chrome'; // Shared fixture's actual l
 export const journeys = [
   'chosen-reading-journey', 'chosen-reading-offline', 'chosen-input-journey',
   'html-file-journey', 'plain-text-email-journey', 'unfinished-draft-journey',
-  'reading-import-journey', 'ui-residual-journey', 'reduced-motion-journey',
+  'ui-residual-journey', 'reduced-motion-journey',
   'practice-query-journey', 'dialog-accessibility-journey', 'saved-interpretation-journey', 'pages-artifact-journey',
 ];
 const node = (...args) => ({ command: process.execPath, args });
