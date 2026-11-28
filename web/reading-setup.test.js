@@ -8,7 +8,8 @@ import * as core from "./app-core.js";
 import { draftSnapshot, validateDraft, createDraftWriter } from "./unfinished-draft.js";
 import { createReadingStorage } from "./reading-storage.js";
 import { DECK_CACHE_NAME } from "./deck-cache.js";
-import { saveInterpretation, createInterpretationEditor } from './saved-interpretation.js';
+import { saveInterpretation, createInterpretationEditor, textareaText } from './saved-interpretation.js';
+import { MAX_INTERPRETATION_LENGTH, copyCardNames, recoverCardPrefix } from './draft-card-names.js';
 import { renderCardGrid } from "./app-ui.js";
 import { validateReadingSetup } from "./reading-validation.js";
 import { renderChosenCards, renderChosenGallery, renderChosenSelection } from "./chosen-cards-ui.js";
@@ -257,6 +258,176 @@ test('saved interpretation real app listeners retain failed input, cancel, guard
   assert.deepEqual(state(), edited);
 });
 
+test('Draw copy real bindings preserve notes through reveal, viewer, recovery and failed storage', async () => {
+  const storageFailure = {};
+  const h = setup({ realPanel: true, storageFailure });
+  h.run(`appState.decks[0].cards.forEach(c => { c.filename = c.id + '.jpg'; c.imagePath = '/decks/deck/' + c.filename; }); navigate('/new');`);
+  await h.ready();
+  await h.get('start-draw').emit('click');
+  assert.equal(h.get('copy-card-names').textContent, 'Copy card names to interpretation');
+  assert.equal(h.get('copy-card-names').getAttribute('type'), 'button');
+  await h.document.querySelectorAll('[data-reveal]')[0].emit('click');
+  const initial = h.run('appState.draft.interpretationText');
+  assert.equal(initial, h.run('buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed)'));
+  const body = '\r\n雪𝄞\rNotes\nCards (3):\n- 1. authored\r\n';
+  h.run('appState.draft.interpretationText += ' + JSON.stringify(body));
+  h.rerender();
+  const field = h.get('interpretation');
+  field.value = textareaText(initial + body) + '!';
+  await field.emit('input');
+  assert.equal(h.run('appState.draft.interpretationText'), initial + body + '!');
+  await h.get('reveal-all').emit('click');
+  assert.equal(h.run('appState.draft.interpretationText'), initial + body + '!');
+  field.setSelectionRange(field.value.length, field.value.length);
+  for (let i = 0; i < 3; i++) await h.get('copy-card-names').emit('click');
+  const expected = h.run('buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed)') + body + '!';
+  assert.equal(h.run('appState.draft.interpretationText'), expected);
+  assert.equal(h.get('interpretation'), field);
+  assert.equal(h.document.activeElement, field);
+  assert.equal(field.selectionStart, textareaText(expected).length);
+  assert.equal(h.run('appState.draft.interpretationDirty'), true);
+  storageFailure.write = true;
+  h.run('draftWriter.flush()');
+  assert.match(h.get('storage-feedback').textContent, /Unfinished reading could not be saved/);
+  assert.equal(h.run('appState.draft.interpretationText'), expected);
+  storageFailure.write = false;
+  h.run('draftWriter.schedule(draftSnapshot(appState.draft, "ordinary", "draw")); draftWriter.flush(); navigate("/");');
+  await h.get('resume-draft').emit('click');
+  await h.get('copy-card-names').emit('click');
+  assert.equal(h.run('appState.draft.interpretationText'), expected);
+  h.run('appState.draft.revealed[1] = false; appState.viewer = { kind: "draw", index: 1, readingId: "" }; renderCurrentRoute(true);');
+  await h.get('card-viewer-flip').emit('click', { stopPropagation() {} });
+  h.run('closeSharedViewer(true)');
+  await h.get('copy-card-names').emit('click');
+  assert.equal(h.run('appState.draft.interpretationText'), expected);
+  await h.get('save-reading').emit('click');
+  assert.equal(h.get('copy-card-names'), undefined);
+  assert.equal(h.run('Object.hasOwn(appState.readings[0], "cardNamesPrefix")'), false);
+  assert.equal(h.run('appState.readings[0].interpretation'), expected);
+});
+
+test('Draw copy at the body boundary survives actual autosave and Resume for fallback and growing prefixes', async () => {
+  for (const fallback of [true, false]) {
+    const h = setup({ realPanel: true });
+    h.run(`appState.decks[0].cards.forEach(c => { c.name = 'A much longer revealed card name 雪'; c.filename = c.id + '.jpg'; c.imagePath = '/decks/deck/' + c.filename; }); navigate('/new');`);
+    await h.ready();
+    await h.get('start-draw').emit('click');
+    const initial = h.run('appState.draft.interpretationText');
+    const body = '\r\n雪𝄞\rCards (3):\nkeep\r\n'.padEnd(fallback ? 100000 : 100000 - initial.length, 'x');
+    h.run(`appState.draft.interpretationText = ${JSON.stringify(fallback ? body : initial + body)}; appState.draft.cardNamesPrefix = ${JSON.stringify(fallback ? null : initial)}; appState.draft.interpretationDirty = true; renderCurrentRoute(true);`);
+    // Reveal cannot overwrite dirty notes; Copy must use the current longer list.
+    await h.get('reveal-all').emit('click');
+    const current = h.run('buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed)');
+    assert.ok(current.length > initial.length);
+    await h.get('copy-card-names').emit('click');
+    const expected = current + body;
+    assert.ok(expected.length > 100000);
+    assert.equal(h.run('appState.draft.interpretationText'), expected);
+    h.run('draftWriter.flush(); navigate("/");');
+    assert.ok(h.get('resume-draft'), 'oversized total still offers explicit recovery');
+    await h.get('resume-draft').emit('click');
+    assert.equal(h.run('appState.draft.interpretationText'), expected);
+    assert.equal(h.get('interpretation').value, expected);
+    await h.get('copy-card-names').emit('click');
+    assert.equal(h.run('appState.draft.interpretationText'), expected);
+    h.run('draftWriter.flush(); navigate("/");');
+    await h.get('resume-draft').emit('click');
+    assert.equal(h.run('appState.draft.interpretationText'), expected);
+  }
+});
+
+test('100k notes survive Copy, manual header edit, autosave, fresh Resume, fallback Copy and reload exactly', async () => {
+  let h = setup({ realPanel: true });
+  h.run(`appState.decks[0].cards.forEach(c => { c.filename = c.id + '.jpg'; c.imagePath = '/decks/deck/' + c.filename; }); navigate('/new');`);
+  await h.ready();
+  await h.get('start-draw').emit('click');
+  const body = '\r\n雪𝄞😀\rCards (3):\nkeep\r\n'.padEnd(100000, 'x');
+  h.run(`appState.draft.interpretationText += ${JSON.stringify(body)}; appState.draft.interpretationDirty = true; renderCurrentRoute(true);`);
+  await h.get('copy-card-names').emit('click');
+  const copied = h.run('appState.draft.interpretationText');
+  const field = h.get('interpretation');
+  field.setSelectionRange(0, 0);
+  await field.emit('beforeinput', { inputType: 'insertText' });
+  field.value = 'Edited ' + textareaText(copied);
+  await field.emit('input');
+  const edited = 'Edited ' + copied;
+  assert.equal(h.run('appState.draft.interpretationText'), edited);
+  assert.equal(h.run('appState.draft.cardNamesPrefix'), null);
+  h.run('draftWriter.flush()');
+  const reload = async () => {
+    h = setup({ realPanel: true, storedDraft: h.stored.get('card_reader_unfinished') });
+    h.run(`appState.decks[0].cards.forEach(c => { c.filename = c.id + '.jpg'; c.imagePath = '/decks/deck/' + c.filename; });`);
+    await h.bindLifecycle();
+    h.run(`navigate('/');`);
+    assert.ok(h.get('resume-draft'));
+    await h.get('resume-draft').emit('click');
+  };
+  await reload();
+  assert.equal(h.run('appState.draft.interpretationText'), edited);
+  const prefix = h.run('buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed)');
+  await h.get('copy-card-names').emit('click');
+  assert.match(h.get('copy-card-names-feedback').textContent, /all existing text was kept/);
+  assert.equal(h.run('appState.draft.interpretationText'), prefix + edited);
+  h.run('draftWriter.flush()');
+  await reload();
+  assert.equal(h.run('appState.draft.interpretationText'), prefix + edited);
+  await h.get('copy-card-names').emit('click');
+  assert.equal(h.run('appState.draft.interpretationText'), prefix + edited);
+});
+
+test('Draw total-cap refusal preserves exact state, textarea, provenance, caret and storage', async () => {
+  for (const managed of [true, false]) {
+    for (const delta of [-1, 0, 1]) {
+      const h = setup({ realPanel: true });
+      h.run(`navigate('/new');`);
+      await h.ready();
+      await h.get('start-draw').emit('click');
+      const prefix = h.run('appState.draft.interpretationText');
+      const body = '\r\n😀雪'.padEnd(MAX_INTERPRETATION_LENGTH - prefix.length + delta, 'x');
+      h.run(`appState.draft.interpretationText = ${JSON.stringify((managed ? prefix : '') + body)}; appState.draft.cardNamesPrefix = ${JSON.stringify(managed ? prefix : null)}; renderCurrentRoute(true); draftWriter.flush();`);
+      const before = h.run('JSON.stringify(appState.draft)');
+      const field = h.get('interpretation');
+      field.setSelectionRange(5, 7);
+      const oldValue = field.value;
+      const stored = h.stored.get('card_reader_unfinished');
+      const writes = h.storageWrites.length;
+      await h.get('copy-card-names').emit('click');
+      if (delta > 0) {
+        assert.match(h.get('copy-card-names-feedback').textContent, /exceed 1,048,576 UTF-16 code units.*Shorten.*retry/);
+        assert.equal(h.run('JSON.stringify(appState.draft)'), before);
+        assert.equal(field.value, oldValue);
+        assert.equal(field.selectionStart, 5);
+        assert.equal(field.selectionEnd, 7);
+        h.run('draftWriter.flush()');
+        assert.equal(h.storageWrites.length, writes);
+        assert.equal(h.stored.get('card_reader_unfinished'), stored);
+      } else {
+        assert.equal(h.run('appState.draft.interpretationText'), prefix + body);
+        assert.equal(h.run('appState.draft.interpretationText.length'), MAX_INTERPRETATION_LENGTH + delta);
+      }
+      assert.equal(h.get('interpretation'), field);
+    }
+  }
+});
+
+test('Draw copy changed-list fallback is explanatory and idempotent; chosen offline order retained', async () => {
+  const h = setup({ realPanel: true });
+  await h.ready();
+  await h.mode('choose').emit('click');
+  h.run('appState.draft.chosenCardIds = ["three", "one", "two"]; appState.network = "offline"; renderCurrentRoute(true);');
+  await h.get('start-draw').emit('click');
+  const prefix = h.run('appState.draft.interpretationText');
+  h.get('interpretation').value = 'My changed list\nCards (3):\n- 1. Do not remove 😀';
+  await h.get('interpretation').emit('input');
+  const unknown = h.run('appState.draft.interpretationText');
+  await h.get('copy-card-names').emit('click');
+  assert.match(h.get('copy-card-names-feedback').textContent, /all existing text was kept/);
+  assert.equal(h.run('appState.draft.interpretationText'), prefix + unknown);
+  await h.get('copy-card-names').emit('click');
+  assert.equal(h.run('appState.draft.interpretationText'), prefix + unknown);
+  assert.match(prefix, /- 1\. Star\n- 2\. The Sun\n- 3\. The Moon\n$/);
+});
+
 // A small DOM adapter parses the actual setup markup and dispatches its real
 // listeners. No setup rendering or binding functions are replaced.
 function setup({ cache = async () => {}, reducedMotion = false, realPanel = false, storedReadings, storedDefaults, storedDraft, storageFailure = {} } = {}) {
@@ -334,6 +505,7 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
         document.activeElement = this;
       }
     }
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
     blur() { if (document.activeElement === this) document.activeElement = null; }
     descendants() { return this.children.filter((child) => child instanceof Element).flatMap((child) => [child, ...child.descendants()]); }
     querySelectorAll(selector) {
@@ -374,7 +546,8 @@ function setup({ cache = async () => {}, reducedMotion = false, realPanel = fals
     body: { classList: { toggle() {} } },
   };
   const context = createContext({
-    activateDialog, captureDialogReturnFocus, saveInterpretation, createInterpretationEditor,
+    activateDialog, captureDialogReturnFocus, saveInterpretation, createInterpretationEditor, textareaText,
+    MAX_INTERPRETATION_LENGTH, copyCardNames, recoverCardPrefix,
     draftSnapshot, validateDraft, createDraftWriter, setTimeout, clearTimeout,
     createReadingStorage, DECK_CACHE_NAME,
     generatePracticeQuery: () => ({ description: `Visitor ${++calls.generate}.`, question: "Will my journey succeed?" }),

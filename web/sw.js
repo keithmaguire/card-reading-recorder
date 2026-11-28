@@ -3,7 +3,7 @@ if (typeof importScripts === 'function') importScripts('./worker-config.js');
 const BASE = self.DEPLOYMENT_BASE || '/';
 const deploymentId = BASE === '/' ? '' : `repo-${Array.from(BASE, c => c.charCodeAt(0).toString(16).padStart(4, '0')).join('')}-`;
 const resourceUrl = path => BASE + path.replace(/^\//, '');
-const APP_CACHE = `${deploymentId}card-reader-app-shell-v34`;
+const APP_CACHE = `${deploymentId}card-reader-app-shell-v35`;
 const DECK_CATALOG_URL = resourceUrl("decks/catalog.json");
 const LEGACY_DISCOVERY_URL = "/api/decks";
 const DECK_CACHE = `${deploymentId}card-reader-deck-assets-v3`;
@@ -27,6 +27,7 @@ const SHELL_FILES = [
   "/dialog-lifecycle.js",
   "/saved-interpretation.js",
   "/unfinished-draft.js",
+  "/draft-card-names.js",
   "/practice-generator.js",
   "/reading-validation.js",
   "/chosen-cards-ui.js",

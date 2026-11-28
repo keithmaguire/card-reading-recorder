@@ -37,6 +37,8 @@ import {
 } from "./app-ui.js";
 
 import { draftSnapshot, validateDraft, createDraftWriter } from "./unfinished-draft.js";
+import { MAX_INTERPRETATION_LENGTH, copyCardNames, recoverCardPrefix } from './draft-card-names.js';
+import { textareaText } from './saved-interpretation.js';
 import { createReadingStorage } from "./reading-storage.js";
 const QUESTION_PLACEHOLDER = "The question for this reading";
 function renderCardGrid(cards, options) {
@@ -783,6 +785,7 @@ function bindNew() {
       closeSharedViewer(false);
       appState.draft.interpretationText = buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed);
       appState.draft.interpretationDirty = false;
+      appState.draft.cardNamesPrefix = appState.draft.interpretationText;
       startedReadingIdentity = readingRuntimeIdentity(appState.draft);
       scheduleDraft();
       drawEntranceDone = false;
@@ -1212,6 +1215,10 @@ function renderDraw() {
         <textarea id="interpretation">${escapeHtml(appState.draft.interpretationText)}</textarea>
       </label>
       <div class="button-row">
+        <button id="copy-card-names" type="button" class="secondary" aria-describedby="copy-card-names-feedback">Copy card names to interpretation</button>
+      </div>
+      <p id="copy-card-names-feedback" role="status" aria-live="polite"></p>
+      <div class="button-row">
         <button id="edit-setup" class="secondary">Edit setup</button>
         <button id="fresh-reading" class="secondary">Start new reading</button>
         <button id="save-reading">Save Reading</button>
@@ -1226,6 +1233,7 @@ function syncInterpretationDraft() {
   if (appState.draft.interpretationDirty) return;
   const nextText = buildInterpretationDraft(appState.draft.drawnCards, appState.draft.revealed);
   appState.draft.interpretationText = nextText;
+  appState.draft.cardNamesPrefix = nextText;
   const field = document.getElementById("interpretation");
   if (field && field.value !== nextText) {
     const { selectionStart, selectionEnd } = field;
@@ -1286,10 +1294,53 @@ function bindDraw() {
     syncInterpretationDraft();
     syncRevealAllButton();
   });
-  document.getElementById("interpretation")?.addEventListener("input", (e) => {
-    appState.draft.interpretationText = e.target.value;
+  const field = document.getElementById("interpretation");
+  let editorSource = appState.draft.interpretationText;
+  let draftEditor = createInterpretationEditor(editorSource);
+  const alignEditor = () => {
+    if (editorSource !== appState.draft.interpretationText) {
+      editorSource = appState.draft.interpretationText;
+      draftEditor = createInterpretationEditor(editorSource);
+    }
+  };
+  // Set via the native value API; HTML parsing must not normalize source CR.
+  if (field) field.value = appState.draft.interpretationText;
+  field?.addEventListener('beforeinput', event => {
+    alignEditor();
+    draftEditor.beforeInput({ selectionStart: field.selectionStart, selectionEnd: field.selectionEnd, inputType: event.inputType });
+  });
+  field?.addEventListener("input", () => {
+    // Reveal auto-updates may have changed the source since this binding.
+    alignEditor();
+    appState.draft.interpretationText = draftEditor.input(field.value);
+    editorSource = appState.draft.interpretationText;
+    appState.draft.cardNamesPrefix = recoverCardPrefix(appState.draft);
     appState.draft.interpretationDirty = true;
-    scheduleDraft();  });
+    scheduleDraft();
+  });
+  document.getElementById('copy-card-names')?.addEventListener('click', () => {
+    const result = copyCardNames(appState.draft);
+    if (result.refused) {
+      document.getElementById('copy-card-names-feedback').textContent = `Card names could not be copied: the result would exceed ${MAX_INTERPRETATION_LENGTH.toLocaleString('en-US')} UTF-16 code units. Shorten the interpretation, then retry. Your text is unchanged.`;
+      return;
+    }
+    const oldLength = textareaText(appState.draft.interpretationText.slice(0, result.replacedLength)).length;
+    const newLength = textareaText(result.prefix).length;
+    const move = offset => offset >= oldLength ? offset + newLength - oldLength : newLength;
+    const start = move(field.selectionStart ?? oldLength);
+    const end = move(field.selectionEnd ?? oldLength);
+    appState.draft.interpretationText = result.text;
+    appState.draft.cardNamesPrefix = result.prefix;
+    editorSource = result.text;
+    draftEditor = createInterpretationEditor(result.text);
+    field.value = result.text;
+    field.focus();
+    field.setSelectionRange(start, end);
+    document.getElementById('copy-card-names-feedback').textContent = result.fallback
+      ? 'The previous card list was changed or could not be verified. A current list was added above your text; all existing text was kept.'
+      : 'Card names refreshed. Your interpretation was kept.';
+    scheduleDraft();
+  });
   document.getElementById("save-reading")?.addEventListener("click", () => {
     const reading = createReadingFromDraft(appState.draft, deckLabel);
     const readings = [reading, ...appState.readings];

@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 export const chromePath = '/usr/bin/google-chrome'; // Shared fixture's actual launch contract.
 export const journeys = [
   'chosen-reading-journey', 'chosen-reading-offline', 'chosen-input-journey',
-  'html-file-journey', 'plain-text-email-journey', 'unfinished-draft-journey',
+  'html-file-journey', 'plain-text-email-journey', 'unfinished-draft-journey', 'draft-copy-card-names-journey',
   'ui-residual-journey', 'reduced-motion-journey',
   'question-autogrow-journey', 'practice-query-journey', 'dialog-accessibility-journey', 'saved-interpretation-journey', 'pages-artifact-journey',
 ];

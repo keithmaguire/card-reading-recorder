@@ -1,9 +1,12 @@
+import { MAX_INTERPRETATION_LENGTH, recoverCardPrefix } from './draft-card-names.js';
+
 // Deliberately separate from saved-history schemas and runtime authority.
 export function draftSnapshot(draft, origin, stage) {
   const { question, deckId, cardCount, selectionMode, chosenCardIds,
     gallerySearch, interpretationText, interpretationDirty } = draft;
   return { version: 1, origin, stage, question, deckId, cardCount, selectionMode,
     chosenCardIds: [...chosenCardIds], gallerySearch, interpretationText, interpretationDirty,
+    ...(Object.hasOwn(draft, 'cardNamesPrefix') ? { cardNamesPrefix: draft.cardNamesPrefix } : {}),
     drawnCards: stage === 'setup' ? [] : draft.drawnCards.map(({ id, name, filename, imagePath, position }) =>
       ({ id, name, filename, imagePath, position })), revealed: stage === 'setup' ? {} : { ...draft.revealed } };
 }
@@ -15,7 +18,8 @@ export function validateDraft(value, decks) {
     || !['setup', 'draw'].includes(value.stage) || !text(value.question) || !text(value.deckId)
     || !Number.isInteger(value.cardCount) || value.cardCount < 1 || value.cardCount > 7
     || !['random', 'choose'].includes(value.selectionMode) || !text(value.gallerySearch)
-    || !text(value.interpretationText) || typeof value.interpretationDirty !== 'boolean'
+    || typeof value.interpretationText !== 'string' || value.interpretationText.length > MAX_INTERPRETATION_LENGTH
+    || typeof value.interpretationDirty !== 'boolean'
     || !Array.isArray(value.chosenCardIds) || value.chosenCardIds.length > 7
     || !value.chosenCardIds.every(text) || new Set(value.chosenCardIds).size !== value.chosenCardIds.length
     || !Array.isArray(value.drawnCards) || value.drawnCards.length > 7 || !object(value.revealed)) return null;
@@ -30,12 +34,17 @@ export function validateDraft(value, decks) {
       || cards.some((c, i) => c.id !== value.chosenCardIds[i] || value.revealed[i] !== true))))) return null;
   if (deck && (!value.chosenCardIds.every((id) => deck.cards.some((c) => c.id === id))
     || !cards.every((c) => deck.cards.some((known) => known.id === c.id && known.filename === c.filename && known.imagePath === c.imagePath)))) return null;
+  // Provenance controls replacement authority, never text recoverability.
+  const prefix = recoverCardPrefix(value);
   const snapshot = draftSnapshot(value, value.origin, value.stage);
+  // Bad optional provenance never grants authority over notes.
+  snapshot.cardNamesPrefix = prefix;
   if (!deck) {
     snapshot.stage = 'setup';
     snapshot.drawnCards = [];
     snapshot.revealed = {};
     snapshot.chosenCardIds = [];
+    snapshot.cardNamesPrefix = null;
   }
   return { snapshot, unavailable: !deck };
 }
