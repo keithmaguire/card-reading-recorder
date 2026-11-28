@@ -1289,6 +1289,9 @@ button.share-close-btn:hover {
 }
 
 .home-question-label textarea {
+  field-sizing: content;
+  overflow: hidden;
+  max-height: none;
   min-height: auto;
   resize: none;
   font-size: 1rem;

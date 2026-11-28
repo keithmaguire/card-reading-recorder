@@ -107,7 +107,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
     "deck-assets-v2",
   ];
   const preserved = [
-    "card-reader-app-shell-v33",
+    "card-reader-app-shell-v34",
     "card-reader-deck-assets-v3",
     "another-app-cache",
     "app-shell-v4",
@@ -127,7 +127,7 @@ test("activation removes only obsolete app-owned caches and claims clients after
 
 test("activation claims clients when there are no obsolete caches", async () => {
   const harness = createServiceWorkerHarness({
-    cacheNames: ["card-reader-app-shell-v33", "card-reader-deck-assets-v3", "unrelated"],
+    cacheNames: ["card-reader-app-shell-v34", "card-reader-deck-assets-v3", "unrelated"],
   });
 
   await harness.dispatch("activate");
@@ -158,7 +158,7 @@ test("offline navigation selects the cached root, not the redirected index respo
       assert.equal(actual, request);
       throw new TypeError("Failed to fetch");
     },
-    caches: { async open(name) { assert.equal(name, 'card-reader-app-shell-v33'); return { async match(key) { matches.push(key); return entries.get(key); } }; } },
+    caches: { async open(name) { assert.equal(name, 'card-reader-app-shell-v34'); return { async match(key) { matches.push(key); return entries.get(key); } }; } },
   });
 
   const response = await harness.dispatch("fetch", { request });
@@ -185,7 +185,7 @@ test("offline navigation with a cold cache does not fabricate a valid shell", as
   const matches = [];
   const harness = createServiceWorkerHarness({
     fetch: async () => { throw new TypeError("Failed to fetch"); },
-    caches: { async open(name) { assert.equal(name, 'card-reader-app-shell-v33'); return { async match(key) { matches.push(key); return undefined; } }; } },
+    caches: { async open(name) { assert.equal(name, 'card-reader-app-shell-v34'); return { async match(key) { matches.push(key); return undefined; } }; } },
   });
 
   assert.equal(await harness.dispatch("fetch", { request: navigationRequest() }), undefined);
@@ -511,7 +511,7 @@ test("install precaches imported setup modules for offline fetch and preserves t
   assert.equal(harness.stores.has("card-reader-app-shell-v20"), false);
   assert.equal(harness.stores.has("card-reader-app-shell-v21"), false);
   assert.deepEqual(harness.operations, ["claim"]);
-  for (const name of ["card-reader-app-shell-v33", "card-reader-deck-assets-v3", "unrelated"]) assert.equal(harness.stores.has(name), true);
+  for (const name of ["card-reader-app-shell-v34", "card-reader-deck-assets-v3", "unrelated"]) assert.equal(harness.stores.has(name), true);
   const root = await harness.dispatch("fetch", { request: navigationRequest() });
   assert.equal(await root.text(), "shell:/");
   for (const module of modules) {

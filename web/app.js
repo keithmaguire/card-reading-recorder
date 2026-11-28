@@ -133,6 +133,18 @@ const appState = {
   deckCacheStatus: {},
 };
 
+// Rows are measured data, not an inline visual style. Reset first so deletion
+// and wider wrapping can shrink too; never replace the focused textarea.
+function syncQuestionSize(question = document.getElementById("question")) {
+  if (!question || typeof getComputedStyle !== "function") return;
+  const style = getComputedStyle(question);
+  const lineHeight = parseFloat(style.lineHeight);
+  if (!(lineHeight > 0)) return;
+  question.rows = 1;
+  const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  question.rows = Math.max(2, Math.ceil((question.scrollHeight - padding) / lineHeight));
+}
+
 async function bootstrap() {
   await loadDecks();
 
@@ -186,6 +198,15 @@ async function bootstrap() {
     renderCurrentRoute(true);
   });
   window.addEventListener("resize", queueResponsiveStripSync);
+  // One app-lifetime listener; look up the current setup only when needed.
+  let questionResizeFrame = null;
+  window.addEventListener("resize", () => {
+    if (questionResizeFrame !== null) return;
+    questionResizeFrame = requestAnimationFrame(() => {
+      questionResizeFrame = null;
+      syncQuestionSize();
+    });
+  });
   window.addEventListener("keydown", handleGlobalKeydown);
   bindHeaderNavigation();
 
@@ -718,6 +739,7 @@ function hideHomeStep(stepId) {
 
 function bindNew() {
   const questionInput = document.getElementById("question");
+  syncQuestionSize(questionInput);
 
   const updateValidation = () => {
     const validation = validateReadingSetup(appState.draft, appState.decks);
@@ -918,6 +940,7 @@ function bindNew() {
 
   questionInput?.addEventListener("input", (e) => {
     appState.draft.question = e.target.value;
+    syncQuestionSize(e.target);
     updateSteps();
   });
 
@@ -1004,6 +1027,7 @@ function bindNew() {
       renderedDeckMarkup = nextDeckMarkup;
     }
     if (questionInput.value !== appState.draft.question) questionInput.value = appState.draft.question;
+    syncQuestionSize(questionInput);
     document.querySelectorAll(".count-btn").forEach((button) => {
       const selected = Number(button.getAttribute("data-count")) === appState.draft.cardCount;
       button.classList.toggle("selected", selected);
