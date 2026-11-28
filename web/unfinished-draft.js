@@ -1,4 +1,24 @@
 import { MAX_INTERPRETATION_LENGTH, recoverCardPrefix } from './draft-card-names.js';
+import { imageUrl, resourceUrl } from './deployment.js';
+
+// Compare deployment-equivalent local paths without rewriting persisted cards.
+function localDeckPath(path) {
+  if (path === '') return '';
+  if (!path.startsWith('/') || path.startsWith('//') || /[\\?#\u0000-\u001f\u007f]/.test(path)) return null;
+  try {
+    if (path.split('/').some((part) => {
+      const decoded = decodeURIComponent(part);
+      return decoded === '.' || decoded === '..' || /[\\/?#\u0000-\u001f\u007f]/.test(decoded);
+    })) return null;
+  } catch { return null; }
+  const deployed = imageUrl(path);
+  if (!deployed.startsWith(resourceUrl('decks/'))) return null;
+  // Canonicalize only the comparison value, after rejecting unsafe segments.
+  // Decode once so literal percent escapes never acquire a second meaning.
+  try {
+    return deployed.split('/').map((part) => encodeURIComponent(decodeURIComponent(part))).join('/');
+  } catch { return null; }
+}
 
 // Deliberately separate from saved-history schemas and runtime authority.
 export function draftSnapshot(draft, origin, stage) {
@@ -26,14 +46,14 @@ export function validateDraft(value, decks) {
   const deck = decks.find((d) => d.id === value.deckId);
   const cards = value.drawnCards;
   if (!cards.every((c, i) => object(c) && ['id', 'name', 'filename', 'imagePath'].every((k) => text(c[k]))
-    && c.position === i + 1 && (!c.imagePath || c.imagePath.startsWith('/decks/')))
+    && c.position === i + 1 && localDeckPath(c.imagePath) !== null)
     || new Set(cards.map((c) => c.id)).size !== cards.length
     || !Object.entries(value.revealed).every(([key, v]) => /^(0|[1-6])$/.test(key) && Number(key) < cards.length && typeof v === 'boolean')) return null;
   if (value.stage === 'draw' && (!value.question.trim() || cards.length !== value.cardCount
     || (value.selectionMode === 'choose' && (value.chosenCardIds.length !== cards.length
       || cards.some((c, i) => c.id !== value.chosenCardIds[i] || value.revealed[i] !== true))))) return null;
   if (deck && (!value.chosenCardIds.every((id) => deck.cards.some((c) => c.id === id))
-    || !cards.every((c) => deck.cards.some((known) => known.id === c.id && known.filename === c.filename && known.imagePath === c.imagePath)))) return null;
+    || !cards.every((c) => deck.cards.some((known) => known.id === c.id && known.filename === c.filename && localDeckPath(known.imagePath) === localDeckPath(c.imagePath))))) return null;
   // Provenance controls replacement authority, never text recoverability.
   const prefix = recoverCardPrefix(value);
   const snapshot = draftSnapshot(value, value.origin, value.stage);

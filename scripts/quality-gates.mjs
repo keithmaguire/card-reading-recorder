@@ -9,7 +9,7 @@ export const journeys = [
   'chosen-reading-journey', 'chosen-reading-offline', 'chosen-input-journey',
   'html-file-journey', 'plain-text-email-journey', 'unfinished-draft-journey', 'draft-copy-card-names-journey',
   'ui-residual-journey', 'reduced-motion-journey',
-  'question-autogrow-journey', 'practice-query-journey', 'dialog-accessibility-journey', 'saved-interpretation-journey', 'pages-artifact-journey',
+  'question-autogrow-journey', 'practice-query-journey', 'dialog-accessibility-journey', 'saved-interpretation-journey', 'pages-artifact-journey', 'pages-draft-recovery-journey',
 ];
 const node = (...args) => ({ command: process.execPath, args });
 export function gatePlan(mode) {
