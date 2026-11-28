@@ -323,16 +323,8 @@ export function withFixtureCleanup(run, owned, {
   ]);
 }
 
-export function waitForBuild(build, { timeout = 60000, stopProcess = stopOwnedProcess } = {}) {
-  return withCleanup(async () => {
-    const [code] = await bounded(once(build, 'exit'), 'Go build', timeout);
-    assert.equal(code, 0, 'Go fixture server build');
-  }, [['Go build process', () => stopProcess(build)]]);
-}
-
-/** Build and serve only a private /tmp runtime; always dispose owned processes/profile/files. */
-export async function withBrowserFixture(journey, { staticOnly = false, pages = false } = {}) {
-  if (pages) staticOnly = true;
+/** Serve only a private /tmp runtime; always dispose owned processes/profile/files. */
+export async function withBrowserFixture(journey, { pages = false } = {}) {
   const base = pages ? '/card-reading-recorder/' : '/';
   const directory = await mkdtemp('/tmp/card-reader-chrome-');
   const owned = { directory, logs: '' };
@@ -346,17 +338,10 @@ export async function withBrowserFixture(journey, { staticOnly = false, pages = 
   return withFixtureCleanup(async () => {
     await createFixture(directory);
     if (pages) await buildPages({ root: join(directory, 'web'), output: join(directory, 'artifact'), base });
-    if (!staticOnly) {
-      const build = launch('go', ['build', '-p', '1', '-o', join(directory, 'server'), './cmd/server'], {
-        cwd: root, env: { ...process.env, GOMAXPROCS: '2' },
-      });
-      await waitForBuild(build);
-    }
     const port = await freePort();
     const origin = `http://127.0.0.1:${port}`;
-    owned.server = staticOnly
-      ? launch(process.execPath, [join(root, 'scripts/serve-static.mjs')], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}`, ...(pages ? { WEB_ROOT: join(directory, 'artifact'), WEB_BASE: base, STATIC_404: '1' } : {}) } })
-      : launch(join(directory, 'server'), [], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}` } });
+    // Both default and Pages fixtures use the native Node static runtime.
+    owned.server = launch(process.execPath, [join(root, 'scripts/serve-static.mjs')], { cwd: directory, env: { ...process.env, ADDR: `127.0.0.1:${port}`, WEB_ROOT: join(directory, pages ? 'artifact' : 'web'), WEB_BASE: base, STATIC_404: pages ? '1' : '0' } });
     owned.stopServer = createOwnedServerStop(owned.server);
     await waitFor(async () => {
       try { return (await fetch(`${origin}${base}decks/catalog.json`, { signal: AbortSignal.timeout(500) })).ok; } catch { return false; }

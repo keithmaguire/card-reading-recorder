@@ -2,7 +2,7 @@
 
 `original-portable.css` is the exact UTF-8 bytes between the first `<style>` and `</style>` in `web/app-share.js` decoded from the ORIGINAL assignment artifact `/tmp/design-assignment-files.json`. It is not extracted from the relocated current exporter. Length: 1717 bytes. SHA-256: `3dd255efe4810f21a849c54c24163b62fa6a451e2fdc61394cf31784d758c32a`.
 
-Reproduction command (Python 3, run with the preserved assignment artifact):
+Historical reproduction command (optional Python 3, only with the preserved assignment artifact). This records past evidence, not a runtime, test or CI requirement:
 
 ```python
 import base64, hashlib, json

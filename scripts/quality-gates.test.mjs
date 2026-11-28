@@ -11,13 +11,24 @@ const command = source => ({ command: process.execPath, args: ['--max-old-space-
 test('plans bound Node concurrency and cover actual private-fixture journeys', () => {
   const plan = gatePlan('deterministic');
   assert.deepEqual(plan[0].args, ['--max-old-space-size=256', '--test', '--test-concurrency=1']);
-  assert.deepEqual(plan[1], { command: 'go', args: ['test', '-p', '1', './...'] });
+  assert.ok(plan.every(step => step.command === process.execPath));
   assert.ok(plan.some(step => step.args.includes('--check')));
-  assert.equal(gatePlan('browser').length, journeys.length + 1);
-  assert.deepEqual(gatePlan('browser').at(-1).args, ['scripts/practice-query-journey.mjs', '--static']);
+  const browser = gatePlan('browser');
+  assert.deepEqual(browser.map(step => step.args), journeys.map(name => [`scripts/${name}.mjs`]));
+  for (const mode of ['browser', 'all']) {
+    assert.equal(gatePlan(mode).filter(step => step.args[0] === 'scripts/practice-query-journey.mjs').length, 1);
+  }
+
   assert.ok(gatePlan('browser').some(step => step.args[0] === 'scripts/dialog-accessibility-journey.mjs'));
   assert.ok(!plan.some(step => step.args.some(arg => arg.includes('journey'))));
   assert.throws(() => gatePlan('typo'), /Unknown gate/);
+});
+
+test('practice journey retains 25 checks including unconditional API absence', async () => {
+  const source = await readFile(new URL('./practice-query-journey.mjs', import.meta.url), 'utf8');
+  assert.equal(source.match(/^  equal\(/gm).length, 25);
+  assert.match(source, /^  equal\(\(await fetch\(`\$\{origin\}\/api\/decks`\)\)\.status, 404,/m);
+  assert.match(source, /assert\.equal\(checks, 25,/);
 });
 
 test('real owned commands run sequentially and stop on exact first failure status', async () => {

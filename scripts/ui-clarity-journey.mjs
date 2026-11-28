@@ -173,5 +173,5 @@ for (const width of [1280, 390]) {
     assert.equal(await browser.evaluate('document.querySelector("#history-search").value'), 'Needle');
     assert.deepEqual(await browser.evaluate('Array.from(document.querySelectorAll("a[data-reading-id]"), e => e.dataset.readingId)'), ['clarity-match']);
     console.log(`UI clarity journey passed: ${width}px (real controls, native input, owned profile)`);
-  }, { staticOnly: true });
+  });
 }

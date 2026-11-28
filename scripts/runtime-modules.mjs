@@ -87,12 +87,13 @@ function moduleTokens(source) {
   return tokens;
 }
 
-export function moduleDependencies(source) {
+// Policy inspection may retain external/builtin names; artifact builders stay strict.
+export function moduleDependencies(source, { allowExternalSpecifiers = false } = {}) {
   const tokens = moduleTokens(source);
   const dependencies = [];
   const add = (token) => {
     assert.ok(!token.value.includes("\\"), `Escaped module specifier unsupported: ${token.value}`);
-    assert.ok(/^(?:\.\.?\/|\/|https?:\/\/)/.test(token.value), `Unsupported bare module specifier: ${token.value}`);
+    assert.ok(allowExternalSpecifiers || /^(?:\.\.?\/|\/|https?:\/\/)/.test(token.value), `Unsupported bare module specifier: ${token.value}`);
     dependencies.push(token.value);
   };
   for (let index = 0; index < tokens.length; index++) {

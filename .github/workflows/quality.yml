@@ -14,21 +14,16 @@ jobs:
     timeout-minutes: 30
     env:
       NODE_OPTIONS: --max-old-space-size=256
-      GOMAXPROCS: '2'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
+          node-version-file: '.nvmrc'
       # The shared fixture launches this exact path, not CHROME_PATH or an
       # action output. Hosted Ubuntu supplies Chrome; fail rather than skip.
       - name: Require hosted Chrome
         run: test -x /usr/bin/google-chrome
-      - name: Unit, Go, design and generated-artifact drift checks
+      - name: Node unit, design and generated-artifact drift checks
         run: node scripts/quality-gates.mjs deterministic
       - name: Real private-fixture browser journeys
         run: node scripts/quality-gates.mjs browser --require-browser

@@ -4,7 +4,7 @@ All code in this project has been written by LLMs, primarily Codex, but also Cla
 
 See [publication privacy guidance](docs/publication-privacy.md) before adding credentials, personal reading exports, logs or issue-tracker data to this public repository.
 
-A local-first static card reading PWA built with HTML, CSS and vanilla JavaScript. Go is an optional local hosting convenience, not a production requirement.
+A local-first static card reading PWA built with HTML, CSS and vanilla JavaScript. Dependency-free Node provides optional local hosting; production can use static hosting.
 
 Presentation sources and editing recipes: [Design source guide](web/design/README.md).
 Use `npm run design:generate` after brand/artwork edits and `npm run design:check` for read-only ownership, output drift and transitive offline-resource checks.
@@ -20,38 +20,26 @@ Features:
 
 - A modern browser (Chrome, Safari, Edge, Firefox)
 - Static HTTPS hosting at a domain root for deployment (localhost HTTP for development)
-- Node.js for developer catalog generation/checks and tests only; not needed on the host
-- Go `1.23+` only if using the optional Go server or running Go tests
+- Node.js 22 (see `.nvmrc`) for local hosting, tooling and tests; not needed on a static host
+- Optional OpenSSL with `req -addext` for automatic certificates; custom certificates need no generator
+- No npm dependencies or installation step
 
 ## Run Locally
 
 For a static-only local server, run `npm run serve:static` and open `http://127.0.0.1:8080`.
 There is no application API in this mode. After changing decks, run the catalog commands below.
 
-Alternatively, from the project root use the optional Go server:
-
-```bash
-go run ./cmd/server
-```
-
-Open:
-
-```text
-http://localhost:8080
-```
-
-Use a custom port:
-
-```bash
-ADDR=:8090 go run ./cmd/server
-```
+Custom HTTP address: `ADDR=127.0.0.1:8090 npm run serve:static`.
+IPv6: `ADDR='[::1]:8090' npm run serve:static`. Defaults bind loopback only.
+Deliberate LAN exposure: `ADDR=0.0.0.0:8090 npm run serve:static`.
+LAN HTTP does not provide the secure context needed by PWA APIs.
 
 ## Run Locally Over HTTPS
 
 For install testing and share-sheet behavior, use the local HTTPS server:
 
 ```bash
-python3 ./scripts/serve_https.py
+npm run serve:https
 ```
 
 Open:
@@ -67,20 +55,17 @@ Notes:
 - To use your own certificate:
 
 ```bash
-python3 ./scripts/serve_https.py --cert /path/to/cert.pem --key /path/to/key.pem
+npm run serve:https -- --cert /path/to/cert.pem --key /path/to/key.pem
 ```
 
-## Build a Binary
-
-```bash
-go build -o card-reader ./cmd/server
-```
-
-Run it:
-
-```bash
-ADDR=:8080 ./card-reader
-```
+HTTPS defaults to `127.0.0.1:8334`. Options: `--host`, `--port`, `--web-dir`,
+`--cert`, `--key`; paths resolve from the repository. Custom certificates must
+be existing matching PEM files with an unencrypted key. Partial pairs fail
+without overwriting files. Automatic generation uses optional installed OpenSSL.
+For LAN testing use `npm run serve:https -- --host 0.0.0.0` with a trusted
+certificate covering the LAN hostname/IP. Generated localhost certificates do
+not establish phone trust. Serve only public `web/`, never the repository or
+personal directories. Development servers are not authentication boundaries.
 
 ## Deploy with GitHub Pages
 
@@ -91,7 +76,7 @@ For this repository, the Pages workflow publishes to **https://keithmaguire.gith
 3. In **Actions → Pages**, choose **Run workflow** if a deployment has not already started. Future pushes to `master` deploy automatically.
 4. Wait for the Pages job to succeed, then open its reported deployment URL. If Pages is unavailable, check the repository visibility/plan and Pages environment settings.
 
-The workflow validates the deck catalog and design sources, then builds and uploads only the runtime artifact at `dist/pages`. Go and Node are not required on the published site. Hosted deployment has not been executed locally; enabling Pages and pushing are separate steps.
+The workflow validates the deck catalog and design sources, then builds and uploads only the runtime artifact at `dist/pages`. Node is not required on the published site. Hosted deployment has not been executed locally; enabling Pages and pushing are separate steps.
 
 For a local build, run `npm run build:pages`. The output directory must not already exist: use `node scripts/build-pages.mjs /path/to/a/new/output-directory` for another build, or deliberately remove only a previous generated build. Do not upload the raw repository for project Pages.
 
@@ -101,7 +86,7 @@ Initial caching still needs a connection; after installation, reading/editing an
 
 ## Deploy as Static Files (Root Hosting)
 
-Run `npm run decks:check`, then upload **the contents of `web/`**, including `decks/catalog.json` and every deck image, to the document root of an HTTPS site. No Go, Node, Python, database or application API is needed on the host. Publish catalog and assets together, preferably as an atomic release.
+Run `npm run decks:check`, then upload **the contents of `web/`**, including `decks/catalog.json` and every deck image, to the document root of an HTTPS site. No Node runtime, database or application API is needed on the host. Publish catalog and assets together, preferably as an atomic release.
 
 For raw `web/` deployment, host it at `https://cards.example.com/`, not an arbitrary subfolder or `file://`. Use the built artifact described above for project GitHub Pages. The host must serve `index.html` for extensionless app routes such as `/new`, `/practice`, `/draw`, `/history`, `/settings`, `/browse` and `/reading/:id`. Missing scripts, JSON, images and other assets must remain real 404s, not HTML responses. Use correct MIME types, permit the root-scoped service worker and revalidate `sw.js`, the catalog and shell assets rather than caching them indefinitely as immutable. HTTPS is required for offline/PWA support; local HTTP is an exception.
 
@@ -135,85 +120,12 @@ Deck addition is a developer/deployment task, not an in-app upload feature:
 
 `web/decks/catalog.json` is the browser's authoritative deck list. There is no runtime directory scan or hardcoded bundled-deck fallback. Invalid/unavailable updates retain the last valid cached catalog, including custom decks; valid empty catalogs remain empty. Legacy cached discovery is migrated locally without making an API request.
 
-## Optional Go Server Deployment
+## Custom Domain HTTPS
 
-Static hosting above is sufficient. If you prefer the existing Go server, it can still run behind a reverse proxy and HTTPS:
+Use the static Nginx configuration above with your domain's `server_name`.
+Validate with `sudo nginx -t` before reloading the service.
 
-### 1. Copy project to server
-
-Place the repository at (example):
-
-```text
-/opt/card-reader
-```
-
-### 2. Build release binary
-
-```bash
-cd /opt/card-reader
-go build -o /opt/card-reader/bin/card-reader ./cmd/server
-```
-
-### 3. Create a systemd service
-
-Create `/etc/systemd/system/card-reader.service`:
-
-```ini
-[Unit]
-Description=Card Reader PWA
-After=network.target
-
-[Service]
-Type=simple
-User=www-data
-Group=www-data
-WorkingDirectory=/opt/card-reader
-Environment=ADDR=127.0.0.1:8080
-ExecStart=/opt/card-reader/bin/card-reader
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Enable and start:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable card-reader
-sudo systemctl start card-reader
-sudo systemctl status card-reader
-```
-
-### 4. Reverse proxy with Nginx
-
-Create `/etc/nginx/sites-available/card-reader`:
-
-```nginx
-server {
-    listen 80;
-    server_name your-domain.example;
-
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-Enable it:
-
-```bash
-sudo ln -sf /etc/nginx/sites-available/card-reader /etc/nginx/sites-enabled/card-reader
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-### 5. Enable HTTPS (recommended/required for full PWA behavior)
+### Enable HTTPS (required for full PWA behavior)
 
 Use Certbot (example):
 
@@ -277,7 +189,7 @@ The subsequent [`html-file-sharing`](openspec/changes/archive/2026-11-21-html-fi
 change promotes the standalone HTML-file option and matching **Send as email** control;
 HTML files are separate from the plain-text email draft.
 
-Optional private real-app Email journey (same Chrome/Go fixture prerequisites as
+Optional private real-app Email journey (same Chrome/Node fixture prerequisites as
 below; run only after model subprocesses exit):
 
 ```bash
@@ -302,10 +214,10 @@ journey does not certify a server-offline reload.
 
 ```bash
 npm test
-go test ./...
+npm run quality
 ```
 
-Optional online real-Chrome chosen-reading journey (Node.js 22+, Go, and
+Optional online real-Chrome chosen-reading journey (Node.js 22+ and
 `/usr/bin/google-chrome` required):
 
 ```bash
@@ -320,7 +232,7 @@ profile and sandbox disabled, against localhost only; existing decks, browser
 profiles and saved readings are not used. Owned processes and temporary files
 are cleaned up on success or failure. Ordinary `npm test` needs no browser.
 
-Optional native motion journey (same Node.js 22+, Go, Chrome prerequisites and
+Optional native motion journey (same Node.js 22+, Chrome prerequisites and
 private localhost fixture; outside ordinary Node test discovery):
 
 ```bash
@@ -339,7 +251,7 @@ zoom images. Observations finish before zoom; subsequent checks reacquire nodes.
 The shared fixture owns and cleans up its temporary server, Chrome profile and
 two generated eight-card decks; no existing browser/user data is used.
 
-Optional focused native-input chosen-reading journey (same Node.js 22+, Go,
+Optional focused native-input chosen-reading journey (same Node.js 22+,
 `/usr/bin/google-chrome` prerequisites and private fixture/owned cleanup):
 
 ```bash
@@ -363,7 +275,7 @@ These are desktop headless Chrome viewport, touch-input and reduced-preference
 emulations, not physical Android/iOS, mobile-browser or assistive-technology
 certification. This optional focused journey does not replace the existing
 online, offline or full motion journeys. Fake-CDP input/lifecycle unit tests in
-ordinary `npm test` launch neither Chrome nor Go.
+ordinary `npm test` do not launch Chrome.
 
 Separate cached-offline chosen-reading journey (same prerequisites and private
 fixture; does not replace the online journey):

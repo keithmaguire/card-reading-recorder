@@ -15,12 +15,11 @@ const node = (...args) => ({ command: process.execPath, args });
 export function gatePlan(mode) {
   const deterministic = [
     node('--max-old-space-size=256', '--test', '--test-concurrency=1'),
-    { command: 'go', args: ['test', '-p', '1', './...'] },
     node('scripts/design-check.mjs'),
     node('scripts/design-brand.mjs', '--check'),
     node('scripts/deck-catalog.mjs', '--check'),
   ];
-  const browser = [...journeys.map(name => node(`scripts/${name}.mjs`)), node('scripts/practice-query-journey.mjs', '--static')];
+  const browser = journeys.map(name => node(`scripts/${name}.mjs`));
   if (mode === 'deterministic') return deterministic;
   if (mode === 'browser') return browser;
   if (mode === 'all') return [...deterministic, ...browser];

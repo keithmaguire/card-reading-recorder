@@ -14,7 +14,7 @@ Ignore rules cover environment files, key/certificate containers, private export
 
 Keep private material outside `web/` and preferably outside the checkout. Pages publishes a validated runtime dependency closure plus only catalog-listed deck manifests, cardbacks and referenced card assets. Unlisted files, unpublished decks and miscellaneous backups are not included. Canonical containment prevents graph aliases from importing unlisted deck data or outside-root files; unsafe/missing inputs fail before creating output.
 
-The optional Python HTTPS development server still requires care: its default LAN binding and filesystem-serving behavior are not an authenticated publication boundary. Prefer the loopback Node static server for local use, or explicitly restrict a development HTTPS server to trusted interfaces; never serve a directory containing personal files or secrets.
+The dependency-free Node HTTP and HTTPS development servers default to loopback. Keep that safe default unless deliberately testing on a trusted LAN; explicitly binding `0.0.0.0` exposes the server. These servers are not an authenticated publication boundary. Serve only the public `web/` tree, never the repository or a directory containing personal files or secrets. Keep certificates/private keys outside deployment inputs. Automatic development certificate generation optionally invokes installed OpenSSL; custom matching PEM files need no generator.
 
 ## Historical cleanup and limits
 

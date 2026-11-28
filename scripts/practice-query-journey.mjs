@@ -18,7 +18,7 @@ await withBrowserFixture(async (browser, { origin, stopServer }) => {
     return (await Promise.all(assets.map(async path => (await caches.match(path))?.ok))).every(Boolean);
   })()`, 'genuine generator and complete deck installation');
   equal((await fetch(`${origin}/decks/catalog.json`).then(response => response.json())).map(deck => deck.id), ['alpha', 'beta'], 'Developer-published custom catalog');
-  if (process.argv.includes('--static')) equal((await fetch(`${origin}/api/decks`)).status, 404, 'Static host has no discovery API');
+  equal((await fetch(`${origin}/api/decks`)).status, 404, 'Static host has no discovery API');
   equal(browser.requestedUrls.some(url => new URL(url).pathname === '/api/decks'), false, 'Browser does not request discovery API');
   await browser.click('#tile-practice');
   const generated = await value();
@@ -109,5 +109,6 @@ await withBrowserFixture(async (browser, { origin, stopServer }) => {
   browser.socket.removeEventListener('message', onLoad);
   equal((await value()).includes('\n\n'), true, 'Offline reload has fresh consultation');
   equal(browser.requestedUrls.some(url => new URL(url).pathname === '/api/decks'), false, 'No API requests through complete reading/reload journey');
-  console.log(`${process.argv.includes('--static') ? 'Static hosting + ' : ''}Practice Query browser journey passed: ${checks} checks (real server stopped, HTTP cache cleared, offline SW navigation).`);
-}, { staticOnly: process.argv.includes('--static') });
+  assert.equal(checks, 25, 'Complete practice journey retains all 25 checks');
+  console.log(`Practice Query browser journey passed: ${checks} checks (real server stopped, HTTP cache cleared, offline SW navigation).`);
+});

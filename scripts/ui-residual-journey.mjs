@@ -132,4 +132,4 @@ await withBrowserFixture(async (browser, { origin, decks }) => {
     equal(state.overflow, false, `${width}: no page overflow`);
   }
   console.log(JSON.stringify({ journey: 'ui-residual', checks, imageFailure: 'CDP blocked URLs; cache disabled; service worker bypassed' }));
-}, { staticOnly: true });
+});

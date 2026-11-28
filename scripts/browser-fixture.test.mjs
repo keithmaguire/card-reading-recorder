@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import {
-  Browser, createOwnedServerStop, fixtureDecks, removeFixtureDirectory, stopOwnedProcess, waitForBuild, withFixtureCleanup,
+  Browser, createOwnedServerStop, fixtureDecks, removeFixtureDirectory, stopOwnedProcess, withFixtureCleanup,
 } from './browser-fixture.mjs';
 
 function child(onKill = () => {}) {
@@ -232,39 +232,6 @@ test('cleanup-only failure is reported and later fixture steps still run', async
     return true;
   });
   assert.deepEqual(state.calls, ['browser', 'chrome', 'server', 'directory']);
-});
-
-test('build primary and labelled cleanup failure are both retained', async () => {
-  const build = child();
-  const primary = new Error('spawn failed');
-  const cleanup = new Error('build stop failed');
-  const promise = waitForBuild(build, { stopProcess: async (owned) => {
-    assert.equal(owned, build);
-    throw cleanup;
-  } });
-  build.emit('error', primary);
-  await assert.rejects(promise, (error) => {
-    assert.equal(error.errors[0], primary);
-    assert.equal(error.errors[1].message, 'Cleanup failed: Go build process');
-    assert.equal(error.errors[1].cause, cleanup);
-    return true;
-  });
-});
-
-test('build timeout keeps its primary error when cleanup succeeds', async () => {
-  let stopped = false;
-  await assert.rejects(waitForBuild(child(), { timeout: 5, stopProcess: async () => { stopped = true; } }),
-    /Go build timeout/);
-  assert.equal(stopped, true);
-});
-
-test('successful build always reaches its process cleanup boundary', async () => {
-  const build = child();
-  let stopped = false;
-  const promise = waitForBuild(build, { stopProcess: async () => { stopped = true; } });
-  build.emit('exit', 0);
-  await promise;
-  assert.equal(stopped, true);
 });
 
 test('CDP startup failure retains primary when socket cleanup also fails', async () => {
