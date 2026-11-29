@@ -24,11 +24,12 @@ test('plans bound Node concurrency and cover actual private-fixture journeys', (
   assert.throws(() => gatePlan('typo'), /Unknown gate/);
 });
 
-test('practice journey retains 25 checks including unconditional API absence', async () => {
+test('practice journey retains 31 checks including unconditional API absence and introduced archive text', async () => {
   const source = await readFile(new URL('./practice-query-journey.mjs', import.meta.url), 'utf8');
-  assert.equal(source.match(/^  equal\(/gm).length, 25);
+  assert.equal(source.match(/^  equal\(/gm).length, 31);
   assert.match(source, /^  equal\(\(await fetch\(`\$\{origin\}\/api\/decks`\)\)\.status, 404,/m);
-  assert.match(source, /assert\.equal\(checks, 25,/);
+  assert.match(source, /assert\.equal\(checks, 31,/);
+  assert.match(source, /Real archive includes introduced and untouched legacy enquiry text/);
 });
 
 test('real owned commands run sequentially and stop on exact first failure status', async () => {

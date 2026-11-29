@@ -540,12 +540,12 @@ function generateCharacter(rng=Math.random) {
     const available=optionalLines.filter(line=>!lines.includes(line));
     lines.push(sample(available,rng));
   }
-  return lines.join(' ');
+  return {description:lines.join(' '), pronoun};
 }
-// Public interface: return only the character description and the full question.
+// Public interface: return only the character description and introduced full question.
 // An occasional second sentence is included in `question` automatically.
 export function generate({rng=Math.random}={}) {
-  const description = generateCharacter(rng);
+  const {description, pronoun} = generateCharacter(rng);
   const {fullQuestion} = generateQuestion(rng);
-  return {description, question:fullQuestion};
+  return {description, question:`${pronoun} asks: ${fullQuestion}`};
 }

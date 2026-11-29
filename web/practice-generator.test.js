@@ -26,6 +26,16 @@ function seeded(seed) {
   };
 }
 
+function introducedReference(rng) {
+  let pronoun;
+  const result = plain(reference.generate({ rng: () => {
+    const value = rng();
+    pronoun ??= reference.characterBank.presentation[Math.floor(value * 2)].pronoun;
+    return value;
+  } }));
+  return { ...result, question: `${pronoun} asks: ${result.question}` };
+}
+
 function assertComplete(result) {
   assert.deepEqual(Object.keys(result).sort(), ["description", "question"]);
   for (const text of Object.values(result)) {
@@ -33,7 +43,7 @@ function assertComplete(result) {
     assert.ok(text.trim().length > 0);
     assert.doesNotMatch(text, /[{}]|\b(?:undefined|null|NaN)\b/);
   }
-  assert.match(result.question, /\?/);
+  assert.match(result.question, /^(He|She) asks: (?!.*\b(?:He|She) asks:).*\?/);
   assert.match(result.description, /\.$/);
 }
 
@@ -76,10 +86,31 @@ test("retains complete reference content, including unused extension clarificati
   assert.equal(categories.length, 32);
 });
 
-test("matches the original all/mixed model for 2,000 deterministic seeds", () => {
+test("only introduces the original all/mixed model and preserves RNG draws for 2,000 seeds", () => {
   for (let seed = 0; seed < 2000; seed += 1) {
-    const actual = generate({ rng: seeded(seed) });
-    assert.deepEqual(actual, plain(reference.generate({ rng: seeded(seed) })), `seed ${seed}`);
+    const actualRng = seeded(seed);
+    const referenceRng = seeded(seed);
+    let actualDraws = 0;
+    let referenceDraws = 0;
+    const actual = generate({ rng: () => { actualDraws++; return actualRng(); } });
+    const expected = introducedReference(() => { referenceDraws++; return referenceRng(); });
+    assert.deepEqual(actual, expected, `seed ${seed}`);
+    assert.equal(actualDraws, referenceDraws, `RNG draws, seed ${seed}`);
+    assertComplete(actual);
+  }
+});
+
+test("both one-sentence presentations introduce first-person questions without sketch pronoun inference", () => {
+  for (const [presentation, pronoun] of [[0, "She"], [0.999, "He"]]) {
+    const rng = () => {
+      let index = 0;
+      return () => index++ === 0 ? presentation : 0;
+    };
+    const actual = generate({ rng: rng() });
+    assert.equal(actual.description.match(/\./g).length, 1);
+    assert.doesNotMatch(actual.description, /\b(?:He|She|he|she)\b/);
+    assert.equal(actual.question, `${pronoun} asks: Will my brother marry their present companion? I am asking about marriage itself, not simply the continuation of the relationship.`);
+    assert.deepEqual(actual, introducedReference(rng()));
     assertComplete(actual);
   }
 });
@@ -95,14 +126,14 @@ test("every base and extension pattern is reachable with first/last slots and op
           for (const clarify of [false, true]) {
             const args = [categoryIndex, patternIndex, pattern, tail, clarify];
             const actual = generate({ rng: targetedRng(...args) });
-            const expected = reference.generate({ rng: targetedRng(...args) });
-            assert.deepEqual(actual, plain(expected), `${category}: ${pattern}, tail ${tail}, clarify ${clarify}`);
+            const expected = introducedReference(targetedRng(...args));
+            assert.deepEqual(actual, expected, `${category}: ${pattern}, tail ${tail}, clarify ${clarify}`);
             const expectedQuestion = pattern.replace(/\{([a-zA-Z]\w*)\}/g, (_, slot) => {
               const values = template.slots[slot];
               return values[tail === 0 ? 0 : values.length - 1];
             });
-            assert.ok(actual.question.startsWith(expectedQuestion));
-            if (!clarify) assert.equal(actual.question, expectedQuestion);
+            assert.ok(actual.question.startsWith(`She asks: ${expectedQuestion}`));
+            if (!clarify) assert.equal(actual.question, `She asks: ${expectedQuestion}`);
             assertComplete(actual);
           }
         }
@@ -126,7 +157,7 @@ test("clarifies the selected pattern only, and skips missing-slot and unmatched 
     ["trades", "Will I qualify as {profession}?", "Will I qualify as a physician? I mean completing the training or qualification."],
   ];
   for (const [category, pattern, question] of cases) {
-    assert.equal(generate({ rng: targetedRng(...locate(category, pattern)) }).question, question);
+    assert.equal(generate({ rng: targetedRng(...locate(category, pattern)) }).question, `She asks: ${question}`);
   }
 });
 
@@ -138,7 +169,7 @@ test("sketch sentence boundaries preserve 12/28/35/20/5 distribution thresholds"
     };
     const actual = generate({ rng: rng() });
     assert.equal(actual.description.match(/\./g).length, sentences, `roll ${roll}`);
-    assert.deepEqual(actual, plain(reference.generate({ rng: rng() })));
+    assert.deepEqual(actual, introducedReference(rng()));
   }
 });
 

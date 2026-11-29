@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
-import { waitFor, withBrowserFixture } from './browser-fixture.mjs';
+import { fixtureDecks, waitFor, withBrowserFixture } from './browser-fixture.mjs';
 
 // Real installation/cache/navigation journey: no generator or CacheStorage mocks.
 await withBrowserFixture(async (browser, { origin, stopServer }) => {
@@ -20,9 +20,32 @@ await withBrowserFixture(async (browser, { origin, stopServer }) => {
   equal((await fetch(`${origin}/decks/catalog.json`).then(response => response.json())).map(deck => deck.id), ['alpha', 'beta'], 'Developer-published custom catalog');
   equal((await fetch(`${origin}/api/decks`)).status, 404, 'Static host has no discovery API');
   equal(browser.requestedUrls.some(url => new URL(url).pathname === '/api/decks'), false, 'Browser does not request discovery API');
+  const legacy = {
+    id: 'legacy-enquiry', createdAt: '2026-01-01T12:00:00.000Z',
+    question: 'An existing enquiry\n\nWill I find my ring?',
+    deckId: 'alpha', deckLabel: 'Alpha Fixture', cardCount: 1,
+    cards: [{ id: '1', name: fixtureDecks[0].cards[0].name, filename: 'card-1.png',
+      imagePath: '/decks/alpha/card-1.png', position: 1 }], interpretation: 'Existing interpretation',
+  };
+  await browser.evaluate(`localStorage.setItem('card_reader_readings', ${JSON.stringify(JSON.stringify([legacy]))})`);
+  await browser.send('Page.reload', { ignoreCache: false });
+  await browser.wait('document.querySelector("#tile-history")?.textContent.includes("1 reading saved")', 'existing enquiry loaded into real app state');
+  equal(await browser.evaluate(`(async () => {
+    const { generate } = await import('/practice-generator.js');
+    return [0, 0.999].map(presentation => {
+      let index = 0;
+      return generate({ rng: () => index++ === 0 ? presentation : 0 });
+    });
+  })()`), ['She', 'He'].map(pronoun => ({
+    description: `The querent is a ${pronoun === 'She' ? 'woman' : 'man'} in ${pronoun === 'She' ? 'her' : 'his'} late teens, impeccably dressed, with a navy-blue scarf.`,
+    question: `${pronoun} asks: Will my brother marry their present companion? I am asking about marriage itself, not simply the continuation of the relationship.`,
+  })), 'Real cached module introduces both one-sentence presentations');
   await browser.click('#tile-practice');
   const generated = await value();
   equal(generated.includes('\n\n'), true, 'Description and question paragraphs');
+  const [description, question] = generated.split('\n\n');
+  equal(question.startsWith(`${/\bman\b/.test(description) ? 'He' : 'She'} asks: `), true, 'Prefill introduction matches querent');
+  equal((generated.match(/\b(?:He|She) asks: /g) || []).length, 1, 'Introduction occurs exactly once');
   equal(await browser.evaluate('document.activeElement.id'), 'question', 'Fresh question focus');
   equal(await browser.evaluate('document.querySelector("#home-step-deck").classList.contains("step-hidden")'), false, 'Prefill discloses deck step');
   await browser.press('Enter');
@@ -67,6 +90,17 @@ await withBrowserFixture(async (browser, { origin, stopServer }) => {
   equal(saved.question, edited, 'Full combined edited text persisted');
   equal(saved.cards.map(card => card.id), ['3', '1', '2'], 'Chosen order persisted');
   equal(Object.hasOwn(saved, 'practice'), false, 'No practice schema');
+  equal(await browser.evaluate('document.querySelector(".reading-detail-panel h2").textContent'), edited, 'Saved detail displays introduced question verbatim');
+  equal(await browser.evaluate('JSON.parse(localStorage.getItem("card_reader_readings")).find(r => r.id === "legacy-enquiry")'), legacy, 'Generation and saving leave existing enquiry unchanged');
+  await browser.click('[data-header-nav="/settings"]');
+  await browser.click('#share-archive');
+  await browser.click('[data-preview-mode="save-html"]');
+  await browser.wait('Boolean(document.querySelector(".share-html-preview"))', 'archive HTML preview');
+  equal(await browser.evaluate(`(() => {
+    const html = document.querySelector('.share-html-preview').srcdoc;
+    return Array.from(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('h1'), e => e.textContent);
+  })()`), [edited, legacy.question], 'Real archive includes introduced and untouched legacy enquiry text');
+  await browser.click('[data-share="close"]');
 
   await home();
   await browser.click('#tile-new');
@@ -109,6 +143,6 @@ await withBrowserFixture(async (browser, { origin, stopServer }) => {
   browser.socket.removeEventListener('message', onLoad);
   equal((await value()).includes('\n\n'), true, 'Offline reload has fresh consultation');
   equal(browser.requestedUrls.some(url => new URL(url).pathname === '/api/decks'), false, 'No API requests through complete reading/reload journey');
-  assert.equal(checks, 25, 'Complete practice journey retains all 25 checks');
+  assert.equal(checks, 31, 'Complete practice journey retains all 31 checks');
   console.log(`Practice Query browser journey passed: ${checks} checks (real server stopped, HTTP cache cleared, offline SW navigation).`);
 });
