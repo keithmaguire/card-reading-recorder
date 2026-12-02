@@ -109,6 +109,14 @@ location / { try_files $uri /index.html; }
 
 Use your host's equivalent rewrite rules. For Apache, enable rewriting and configure the equivalent extensionless-route fallback; a plain file upload alone cannot configure arbitrary host routing. Saved readings remain in each browser's local storage. Deploying to a different origin does not transfer that data. Initial installation/caching still requires connectivity, and external message/email delivery remains platform-dependent.
 
+## Reading persistence (Developers)
+
+Saved readings use the asynchronous, provider-independent contract documented in
+[`web/storage/README.md`](web/storage/README.md). Select the implementation in
+`web/storage/index.js`; the default adapter retains the existing browser-local
+JSON array without migration. Defaults, unfinished drafts and offline asset caches
+remain separate. No accounts, remote storage or synchronization are implemented.
+
 ## Add or Update Decks (Developers)
 
 Deck addition is a developer/deployment task, not an in-app upload feature:
