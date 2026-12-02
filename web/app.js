@@ -40,6 +40,7 @@ import { draftSnapshot, validateDraft, createDraftWriter } from "./unfinished-dr
 import { MAX_INTERPRETATION_LENGTH, copyCardNames, recoverCardPrefix } from './draft-card-names.js';
 import { textareaText } from './saved-interpretation.js';
 import { createReadingStorage } from "./reading-storage.js";
+import { readingStorage } from './storage/index.js';
 const QUESTION_PLACEHOLDER = "The question for this reading";
 function renderCardGrid(cards, options) {
   return renderCardGridRaw(cards.map(card => ({ ...card, imagePath: imageUrl(card.imagePath) })), options);
@@ -58,6 +59,29 @@ let responsiveStripFrame = 0;
 
 const storage = createReadingStorage(() => localStorage);
 const storageMessages = new Map();
+let pendingReadingWrite = null;
+
+// Keep a slow provider from allowing duplicate saves, stale edits or navigation.
+// The page remains unchanged on rejection, including the editor and draft.
+async function persistReading(operation, action, message) {
+  if (pendingReadingWrite !== null) return { ok: false };
+  pendingReadingWrite = routePath();
+  const app = document.getElementById('app');
+  const focused = document.activeElement;
+  if (app) app.inert = true;
+  try {
+    const value = await action();
+    reportStorage(operation, { ok: true }, message);
+    return { ok: true, value };
+  } catch (error) {
+    reportStorage(operation, { ok: false, error }, message);
+    return { ok: false, error };
+  } finally {
+    pendingReadingWrite = null;
+    if (app) app.inert = false;
+    if (focused?.isConnected) focused.focus();
+  }
+}
 let unfinished = null;
 let draftActive = false;
 let resumingDraft = false;
@@ -156,8 +180,12 @@ async function bootstrap() {
   const loaded = storage.load();
   if (loaded.errors.includes("defaults")) storageMessages.set("load-defaults",
     "Saved defaults could not be read. Temporary defaults are in use. Allow browser storage and reload to retry.");
-  if (loaded.errors.includes("readings")) storageMessages.set("load-readings",
-    "Saved readings could not be read. History may be incomplete. Allow browser storage and reload before saving or deleting readings.");
+  let readings = [];
+  try { readings = await readingStorage.list(); }
+  catch {
+    storageMessages.set("load-readings",
+      "Saved readings could not be read. History may be incomplete. Allow browser storage and reload before saving or deleting readings.");
+  }
   const validDeckIds = new Set(appState.decks.map((d) => d.id));
   const defaultDeckId = validDeckIds.has(loaded.defaults.deckId)
     ? loaded.defaults.deckId
@@ -167,7 +195,7 @@ async function bootstrap() {
     deckId: defaultDeckId,
     cardCount: clampCardCount(loaded.defaults.cardCount),
   };
-  appState.readings = normalizeStoredReadings(loaded.readings, deckLabel);
+  appState.readings = normalizeStoredReadings(readings, deckLabel);
   appState.cachedDeckIds = await findCachedDeckIds(appState.decks);
   saveCacheMetadata([...appState.cachedDeckIds]);
   for (const deck of appState.decks) {
@@ -182,9 +210,10 @@ async function bootstrap() {
   document.addEventListener("input", scheduleDraft);
   document.addEventListener("click", scheduleDraft);
   window.addEventListener('beforeunload', event => {
-    if (savedEditor && savedEditor.text !== savedEditor.original) { event.preventDefault(); event.returnValue = ''; }
+    if (pendingReadingWrite !== null || (savedEditor && savedEditor.text !== savedEditor.original)) { event.preventDefault(); event.returnValue = ''; }
   });
   window.addEventListener(BASE === "/" ? "popstate" : "hashchange", () => {
+    if (pendingReadingWrite !== null) { history.pushState({}, '', routeUrl(pendingReadingWrite)); return; }
     if (!discardSavedEditor()) { history.pushState({}, '', routeUrl(`/reading/${encodeURIComponent(savedEditor.id)}`)); return; }
     if (draftActive) { scheduleDraft(); draftWriter.flush(); }
     const target = parseRoute(routePath()).name;
@@ -286,6 +315,7 @@ function discardSavedEditor() {
 }
 
 function navigate(path, freshPractice = true) {
+  if (pendingReadingWrite !== null) return;
   if (!discardSavedEditor()) return;
   if (draftActive) { scheduleDraft(); draftWriter.flush(); }
   if ([APP_ROUTES.NEW, APP_ROUTES.PRACTICE].includes(path)) {
@@ -318,6 +348,7 @@ let restoreViewerFocus = null;
 let closeActiveShareSheet = null;
 
 function renderCurrentRoute(preserveScroll = false, focusFreshQuestion = true) {
+  if (pendingReadingWrite !== null) return;
   closeActiveShareSheet?.();
   disposeViewerDialog?.({ restore: false });
   disposeViewerDialog = null;
@@ -1341,11 +1372,17 @@ function bindDraw() {
       : 'Card names refreshed. Your interpretation was kept.';
     scheduleDraft();
   });
-  document.getElementById("save-reading")?.addEventListener("click", () => {
+  document.getElementById("save-reading")?.addEventListener("click", async () => {
+    if (pendingReadingWrite !== null) return;
     const reading = createReadingFromDraft(appState.draft, deckLabel);
+    const result = await persistReading('save-reading', async () => {
+      // Timestamp IDs are legacy behavior; never upsert over an existing one.
+      if (await readingStorage.get(reading.id)) throw new Error('Reading id already exists; retry Save Reading');
+      return readingStorage.save(reading);
+    },
+      "Reading could not be saved. Your cards and interpretation are unchanged. Free browser storage or allow site storage, then retry Save Reading.");
+    if (!result.ok) return;
     const readings = [reading, ...appState.readings];
-    if (!reportStorage("save-reading", storage.saveReadings(readings),
-      "Reading could not be saved. Your cards and interpretation are unchanged. Free browser storage or allow site storage, then retry Save Reading.")) return;
     abandonDraft("Reading was saved, but its unfinished draft could not be removed. Allow storage, then use Discard on Home to remove the stale draft.");
     startedReadingIdentity = null;
     closeSharedViewer(false);
@@ -1647,6 +1684,7 @@ function bindCardViewerOverlay({ onFlip, onClose, onShift }) {
 }
 
 function handleGlobalKeydown(event) {
+  if (pendingReadingWrite !== null) return;
   if (appState.viewer.kind === null) return;
 
   if (event.key === "Escape") {
@@ -1735,10 +1773,12 @@ function bindReading() {
     if (!discardSavedEditor()) return;
     renderCurrentRoute(true);
   });
-  document.getElementById('save-interpretation')?.addEventListener('click', () => {
-    const result = saveInterpretation(appState.readings, reading.id, savedEditor.text, next => storage.saveReadings(next));
-    if (!reportStorage('edit-reading', result, 'Changes could not be saved. Your input is retained; allow storage or free space and retry.')) return;
-    appState.readings = result.readings;
+  document.getElementById('save-interpretation')?.addEventListener('click', async () => {
+    if (pendingReadingWrite !== null) return;
+    const result = await persistReading('edit-reading', () => saveInterpretation(appState.readings, reading.id, savedEditor.text,
+      patch => readingStorage.save(patch)), 'Changes could not be saved. Your input is retained; allow storage or free space and retry.');
+    if (!result.ok || !result.value.ok) return;
+    appState.readings = result.value.readings;
     savedEditor = null;
     renderCurrentRoute(true);
   });
@@ -1874,17 +1914,19 @@ function bindHistoryEntries() {
     });
   });
   document.querySelectorAll("[data-delete-reading-id]").forEach((el) => {
-    el.addEventListener("click", (event) => {
+    el.addEventListener("click", async (event) => {
       event.stopPropagation();
+      if (pendingReadingWrite !== null) return;
       const readingId = el.getAttribute("data-delete-reading-id");
       if (!readingId) return;
       const reading = appState.readings.find((r) => r.id === readingId);
       const label = reading ? `"${reading.question || "(untitled)"}"` : "this reading";
       const confirmed = window.confirm(`Delete ${label} from history?`);
       if (!confirmed) return;
+      const result = await persistReading('delete-reading', () => readingStorage.remove(readingId),
+        "Reading could not be deleted. History is unchanged. Allow browser storage or free space, then retry Delete.");
+      if (!result.ok) return;
       const readings = appState.readings.filter((r) => r.id !== readingId);
-      if (!reportStorage("delete-reading", storage.saveReadings(readings),
-        "Reading could not be deleted. History is unchanged. Allow browser storage or free space, then retry Delete.")) return;
       appState.readings = readings;
       renderCurrentRoute(true);
     });

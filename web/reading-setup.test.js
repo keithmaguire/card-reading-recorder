@@ -2908,6 +2908,110 @@ test("conditional chosen step reuses the home transition with a reduced-motion o
   assert.match(css, /@media\s*\(prefers-reduced-motion: reduce\)\s*\{\s*\.home-step\.step-revealed\s*\{\s*animation: none;/);
 });
 
+test('bootstrap awaits the configured provider and never rewrites its raw history', async () => {
+  const rows = [{ id: 'remote-style', createdAt: '2020-01-01T00:00:00.000Z', question: 'Provider', deckId: 'deck',
+    cards: [{ name: 'Sun', opaque: true }], future: true }];
+  const h = setup({ realPanel: true });
+  h.run(`readingStorage.list = () => new Promise(resolve => { globalThis.finishList = () => resolve(${JSON.stringify(rows)}); });`);
+  const booting = h.bindLifecycle();
+  await Promise.resolve();
+  assert.equal(h.run('appState.readings.length'), 0);
+  h.run('finishList()');
+  await booting;
+  assert.equal(h.run('appState.readings[0].id'), 'remote-style');
+  assert.equal(h.stored.has('card_reader_readings'), false);
+});
+
+test('a timestamp ID collision cannot overwrite a previous saved reading', async () => {
+  const h = setup({ realPanel: true });
+  await h.ready();
+  await h.get('start-draw').emit('click');
+  h.run(`globalThis.makeReading = createReadingFromDraft;
+    createReadingFromDraft = (...args) => ({ ...makeReading(...args), id: 'collision' });`);
+  const original = '[{"id":"collision","future":"keep"}]';
+  h.stored.set('card_reader_readings', original);
+  await h.get('save-reading').emit('click');
+  assert.equal(h.stored.get('card_reader_readings'), original);
+  assert.equal(h.run('window.location.pathname'), '/draw');
+  assert.match(h.get('storage-feedback').textContent, /could not be saved/);
+});
+
+test('delayed provider save blocks duplicates/navigation and commits only after resolution', async () => {
+  const h = setup({ realPanel: true });
+  await h.bindLifecycle();
+  await h.ready();
+  await h.get('start-draw').emit('click');
+  h.run(`globalThis.realProviderSave = readingStorage.save;
+    globalThis.providerCalls = 0;
+    readingStorage.save = reading => { providerCalls++; return new Promise((resolve, reject) => {
+      globalThis.finishSave = () => realProviderSave(reading).then(resolve, reject);
+    }); };`);
+  const button = h.get('save-reading');
+  const saving = button.emit('click');
+  assert.equal(h.app.inert, true);
+  assert.equal(h.run('appState.readings.length'), 0);
+  assert.equal(h.stored.has('card_reader_readings'), false);
+  await button.emit('click');
+  h.run('navigate("/history")');
+  assert.equal(h.run('window.location.pathname'), '/draw');
+  h.run('window.location.pathname = "/history"');
+  h.listeners.get('popstate')();
+  assert.equal(h.run('window.location.pathname'), '/draw');
+  assert.equal(h.run('providerCalls'), 1);
+  h.run('renderCurrentRoute(true)');
+  assert.equal(h.get('save-reading'), button);
+  h.run('finishSave()');
+  await saving;
+  assert.equal(h.app.inert, false);
+  assert.equal(h.run('appState.readings.length'), 1);
+  assert.match(h.run('window.location.pathname'), /^\/reading\//);
+});
+
+test('delayed provider edit/delete rejection retains input and history; unknown legacy data survives retry', async () => {
+  const original = { id: 'raw', createdAt: '2020-01-01T00:00:00.000Z', question: 'Raw', deckId: 'deck',
+    cards: [{ id: 'one', name: 'Sun', unknownCard: { x: 1 } }], interpretation: 'old', future: { x: [1, 2] } };
+  const rows = [original, { unrenderable: true }, null];
+  const h = setup({ realPanel: true, storedReadings: JSON.stringify(rows) });
+  await h.bindLifecycle();
+  h.run('navigate("/reading/raw")');
+  await h.get('edit-interpretation').emit('click');
+  const field = h.get('saved-interpretation');
+  field.value = 'new';
+  await field.emit('input');
+  h.run(`globalThis.realProviderSave = readingStorage.save;
+    readingStorage.save = () => new Promise((resolve, reject) => { globalThis.failSave = () => reject(Error('offline provider')); });`);
+  const editing = h.get('save-interpretation').emit('click');
+  assert.equal(h.run('appState.readings[0].interpretation'), 'old');
+  assert.equal(h.app.inert, true);
+  h.run('failSave()');
+  await editing;
+  assert.equal(h.app.inert, false);
+  assert.equal(h.get('saved-interpretation'), field);
+  assert.equal(field.value, 'new');
+  assert.equal(h.stored.get('card_reader_readings'), JSON.stringify(rows));
+  h.run('readingStorage.save = realProviderSave');
+  await h.get('save-interpretation').emit('click');
+  const stored = JSON.parse(h.stored.get('card_reader_readings'));
+  assert.deepEqual(stored[0], { ...original, interpretation: 'new', editTimestamps: stored[0].editTimestamps });
+  assert.equal(stored[0].editTimestamps.length, 1);
+  assert.deepEqual(stored.slice(1), rows.slice(1));
+  h.run(`navigate('/history'); globalThis.realProviderRemove = readingStorage.remove;
+    readingStorage.remove = () => new Promise((resolve, reject) => { globalThis.failRemove = () => reject(Error('offline provider')); });`);
+  const button = h.document.querySelector('[data-delete-reading-id]');
+  const deleting = button.emit('click', { stopPropagation() {} });
+  assert.equal(h.run('appState.readings.length'), 1);
+  assert.equal(h.app.inert, true);
+  h.run('failRemove()');
+  await deleting;
+  assert.equal(h.app.inert, false);
+  assert.equal(h.run('appState.readings.length'), 1);
+  assert.deepEqual(JSON.parse(h.stored.get('card_reader_readings')), stored);
+  assert.match(h.get('storage-feedback').textContent, /could not be deleted/);
+  h.run('readingStorage.remove = realProviderRemove');
+  await button.emit('click', { stopPropagation() {} });
+  assert.deepEqual(JSON.parse(h.stored.get('card_reader_readings')), rows.slice(1));
+});
+
 test("hostile saved IDs remain inert in History and archive; History opens encoded real route", async () => {
   const h = setup();
   const id = '雪/?#%" onmouseover="alert(1)';

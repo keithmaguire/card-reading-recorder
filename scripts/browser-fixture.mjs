@@ -89,7 +89,7 @@ async function createFixture(directory) {
   for (const entry of await readdir(join(root, 'web'), { withFileTypes: true })) {
     if (entry.isFile() && !entry.name.includes('.test.')) {
       await cp(join(root, 'web', entry.name), join(web, entry.name));
-    } else if (entry.name === 'icons' || entry.name === 'design') {
+    } else if (['icons', 'design', 'storage'].includes(entry.name)) {
       await cp(join(root, 'web', entry.name), join(web, entry.name), { recursive: true });
     }
   }

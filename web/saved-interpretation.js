@@ -91,7 +91,7 @@ export function validEditTimestamps(value) {
 }
 
 // Prepare first, publish only after durable storage succeeds.
-export function saveInterpretation(readings, id, text, persist, now = () => new Date().toISOString()) {
+export async function saveInterpretation(readings, id, text, persist, now = () => new Date().toISOString()) {
   const original = readings.find(reading => reading.id === id);
   if (!original) return { ok: false };
   if (text === original.interpretation) return { ok: true, readings, changed: false };
@@ -99,6 +99,6 @@ export function saveInterpretation(readings, id, text, persist, now = () => new 
   if (!validEditTimestamps([timestamp])) throw new Error('Invalid edit timestamp');
   const replacement = { ...original, interpretation: text, editTimestamps: [...(original.editTimestamps || []), timestamp] };
   const next = readings.map(reading => reading === original ? replacement : reading);
-  const result = persist(next);
-  return result.ok ? { ...result, readings: next, changed: true } : result;
+  await persist({ id, interpretation: text, editTimestamps: replacement.editTimestamps });
+  return { ok: true, readings: next, changed: true };
 }
